@@ -1,0 +1,38 @@
+# Unity tarafından üretilen klasörler (repoya girmez)
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# IDE dosyaları
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.sln
+*.user
+*.suo
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Mobil build çıktıları
+*.apk
+*.aab
+*.unitypackage
+
+# Unity'nin kök .csproj'larını yok sayarken test projemizi tut
+!/Tests/**/*.csproj
+Tests/**/bin/
+Tests/**/obj/
+
+.DS_Store
