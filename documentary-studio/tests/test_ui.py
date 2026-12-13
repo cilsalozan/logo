@@ -1,0 +1,63 @@
+"""Offscreen UI smoke tests (QT_QPA_PLATFORM=offscreen)."""
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+from documentary_studio.ui.main_window import NAV, MainWindow
+from documentary_studio.ui.pages.new_project_dialog import NewProjectDialog
+from documentary_studio.ui.state import AppState
+
+
+@pytest.fixture
+def window(qtbot, ctx):
+    w = MainWindow(AppState(ctx))
+    qtbot.addWidget(w)
+    w.show()
+    return w
+
+
+def test_navigation_covers_all_sections(window):
+    assert [label for _, label in NAV] == [
+        "Dashboard",
+        "Projects",
+        "Research",
+        "Script & Scenes",
+        "Media Library",
+        "Recording Studio",
+        "Timeline Editor",
+        "Render & Export",
+        "Settings",
+    ]
+    for row in range(len(NAV)):
+        window.nav.setCurrentRow(row)
+        assert window.stack.currentIndex() == row
+
+
+def test_open_project_updates_ui(window, ctx, moon, qtbot):
+    pid = ctx.projects.create_project(moon).id
+    window.state.open_project(pid)
+    assert moon.title in window.project_label.text()
+    assert "Research" in window.stage_label.text()
+    assert window.dashboard.tracker.isVisibleTo(window.dashboard)
+    window.go_to("projects")
+    assert window.projects_page.form.title.text() == moon.title
+    window.projects_page.form.title.setText("Artemis")
+    window.projects_page.save_details()
+    assert ctx.projects.get_details(pid).title == "Artemis"
+    assert "Artemis" in window.project_label.text()
+
+
+def test_new_project_dialog_validation(qtbot):
+    dlg = NewProjectDialog()
+    qtbot.addWidget(dlg)
+    dlg._accept()
+    assert dlg.result_data is None and "Title" in dlg.error.text()
+    dlg.form.title.setText("Moon")
+    dlg.form.topic.setPlainText("Artemis")
+    dlg._accept()
+    assert dlg.result_data is not None and dlg.result_data.title == "Moon"
+
+
+def test_ffmpeg_check_runs_in_background(window, qtbot):
+    qtbot.waitUntil(lambda: window.dashboard.ffmpeg_info is not None, timeout=30000)
