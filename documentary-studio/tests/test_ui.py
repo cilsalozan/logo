@@ -61,3 +61,48 @@ def test_new_project_dialog_validation(qtbot):
 
 def test_ffmpeg_check_runs_in_background(window, qtbot):
     qtbot.waitUntil(lambda: window.dashboard.ffmpeg_info is not None, timeout=30000)
+
+
+def test_research_and_script_pages_end_to_end(window, ctx, moon, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    pid = ctx.projects.create_project(moon).id
+    window.state.open_project(pid)
+    rp = window.research_page
+    window.go_to("research")
+    assert rp.stack.currentIndex() == 1
+    src = ctx.research.add_wikipedia_article(pid, "Artemis I")
+    rp.reload(src.id)
+    assert rp.current_source_id() == src.id and "November 16, 2022" in rp.src_text.toPlainText()
+    rp.extract_facts()  # no AI provider -> heuristic, background
+    qtbot.waitUntil(lambda: len(rp.items) == 3, timeout=10000)
+    rp.fact_table.selectAll()
+    rp.set_approved(True)
+    assert all(i.approved for i in ctx.research.list_items(pid))
+    assert "3 approved" in rp.summary.text()
+
+    sp = window.script_page
+    window.go_to("script")
+    assert not sp.btn_generate.isEnabled()  # no AI provider configured
+    sp.outline()
+    assert sp.scene_list.count() >= 3
+    sp.scene_list.setCurrentRow(0)
+    sp.f_narration.setPlainText("For more than half a century, humanity has dreamed of returning to the Moon.")
+    assert sp._dirty
+    sp.save_scene()
+    assert ctx.scripts.get_script(pid).scenes[0].narration_text.startswith("For more than")
+    sp.approve([sp.current.id], True)
+    assert ctx.scripts.get_script(pid).approved_scenes == 1
+    # dashboard reflects research + script progress
+    assert "1/" in window.dashboard.tracker.boxes[1].detail.text()
+
+
+def test_settings_ai_provider_card(window, ctx):
+    card = window.settings_page.ai_card
+    assert card.list.count() == 1  # "No AI provider" placeholder
+    from documentary_studio.ai.manager import ProviderConfigDTO
+
+    ctx.ai.save_config(ProviderConfigDTO(provider_type="ollama", display_name="Local", model="llama3.1"))
+    card.refresh()
+    assert "Local" in card.list.item(0).text() and "default" in card.list.item(0).text()

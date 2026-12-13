@@ -23,6 +23,8 @@ from documentary_studio.core.logging_setup import set_crash_callback
 from documentary_studio.ui.pages.dashboard import DashboardPage
 from documentary_studio.ui.pages.planned import PlannedPage
 from documentary_studio.ui.pages.projects import ProjectsPage
+from documentary_studio.ui.pages.research import ResearchPage
+from documentary_studio.ui.pages.script import ScriptPage
 from documentary_studio.ui.pages.settings import SettingsPage
 from documentary_studio.ui.state import AppState
 
@@ -41,28 +43,6 @@ STAGE_LABELS = {
 
 def _planned_pages() -> dict[str, QWidget]:
     return {
-        "research": PlannedPage(
-            "Research",
-            2,
-            "Collect and verify facts for the documentary from authoritative online sources.",
-            [
-                "Wikipedia/Wikidata, URL import, optional web search providers, Claude Desktop via MCP",
-                "Every fact linked to a stored source URL and publication date",
-                "Contradiction detection and verified / uncertain status",
-                "Review and approval before scripting",
-            ],
-        ),
-        "script": PlannedPage(
-            "Script & Scenes",
-            2,
-            "Write or generate the script and divide it into scenes that drive every later stage.",
-            [
-                "Script editor with versions",
-                "Scene splitter with narration duration estimates",
-                "Per-scene visuals, keywords, on-screen text, presenter requirement, source references",
-                "Scene approval; edits never destroy linked media or recordings",
-            ],
-        ),
         "media": PlannedPage(
             "Media Library",
             3,
@@ -173,9 +153,13 @@ class MainWindow(QMainWindow):
         self.dashboard = DashboardPage(state)
         self.projects_page = ProjectsPage(state)
         self.settings_page = SettingsPage(state)
+        self.research_page = ResearchPage(state)
+        self.script_page = ScriptPage(state)
         pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
             "projects": self.projects_page,
+            "research": self.research_page,
+            "script": self.script_page,
             "settings": self.settings_page,
             **_planned_pages(),
         }
@@ -213,6 +197,9 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(self._index[key])
         if key == "projects":
             self.projects_page.refresh()
+        elif key in ("research", "script") and self.state.current_project_id:
+            pages = {"research": self.research_page, "script": self.script_page}
+            pages[key].reload()
 
     def _update_topbar(self) -> None:
         pid = self.state.current_project_id

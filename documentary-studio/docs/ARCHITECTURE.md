@@ -232,7 +232,8 @@ class ProjectService:
     def get_status(self, project_id: str) -> ProjectStatus: ...
     def remove_from_registry(self, project_id: str) -> None: ...   # never deletes files
 
-# ai/base.py
+# ai/base.py   (implemented in M2 — providers are synchronous and always called from worker threads;
+#               asyncio is reserved for high-fan-out media search in M3)
 class LLMProvider(Protocol):
     id: str; capabilities: set[Literal["text","json","web_search","vision"]]
     async def complete(self, req: LLMRequest) -> LLMResponse: ...          # messages, system, json_schema?
@@ -374,6 +375,27 @@ The milestones are the ones in the spec. Each one ends with tests, docs and a re
 | 7 | Subtitles & Rendering | SRT generation/editor/styles, loudness normalisation, ducking, per-scene render + concat, NVENC, progress/ETA/cancel | A 15-min 1080p30 render finishes; output matches the timeline |
 | 8 | MCP | FastMCP server, tool schemas, job queue hand-off, Claude Desktop config instructions, connection test | Claude Desktop can take a project from topic to render-ready |
 | 9 | Testing & Packaging | Integration tests, perf, PyInstaller onedir, installer, user docs | Clean install on a fresh Windows 11 VM |
+
+### Distribution (Milestone 9)
+
+1. **PyInstaller (one-folder build).** Python, PySide6, Qt's multimedia FFmpeg backend and all dependencies are
+   frozen into `DocumentaryStudio\DocumentaryStudio.exe`. The user does not install Python.
+2. **FFmpeg** (gyan.dev build) is bundled in `ffmpeg\bin`. Its licence files are included. The system check
+   already looks there first.
+3. **Inno Setup installer** `DocumentaryStudioSetup.exe`:
+   - per-user install with no admin rights needed;
+   - Start-menu and desktop shortcuts and an uninstaller;
+   - optional "Claude Desktop integration", which writes the MCP server entry;
+   - the uninstaller never deletes projects in `Documents\DocumentaryStudio`.
+4. **Whisper models** are not bundled, because they are large. They download on first use, with progress and a
+   size warning.
+5. **Built by GitHub Actions** on a Windows runner for every tagged release. The installer is attached to the
+   release, so no build tools are needed on the user's PC.
+6. **Code signing.** Without a code-signing certificate, Windows SmartScreen shows an "unknown publisher" warning
+   on first launch ("More info → Run anyway"). Removing it needs a certificate, which costs roughly USD 200–400
+   per year. It's optional; this is the user's decision.
+
+Updates: a new installer installs over the old version. Databases migrate automatically, with a backup.
 
 ---
 

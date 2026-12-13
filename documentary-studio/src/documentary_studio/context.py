@@ -6,16 +6,22 @@ Used by the desktop app, by tests, and (Milestone 8) by the MCP server process.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from documentary_studio.ai.manager import AIProviderManager
+from documentary_studio.ai.secrets import KeyringSecretStore, SecretStore
 from documentary_studio.config import AppPaths, SettingsStore, default_root
 from documentary_studio.db.engine import make_engine, make_session_factory
 from documentary_studio.db.migrations import APP_MIGRATIONS, migrate
 from documentary_studio.projects.service import ProjectService
+from documentary_studio.research.http import HttpClient
+from documentary_studio.research.service import ResearchService
+from documentary_studio.script.service import ScriptService
 
 log = logging.getLogger(__name__)
 
@@ -27,9 +33,17 @@ class AppContext:
     app_engine: Engine
     app_sessions: sessionmaker[Session]
     projects: ProjectService
+    ai: AIProviderManager
+    research: ResearchService
+    scripts: ScriptService
 
     @classmethod
-    def create(cls, root: Path | None = None) -> AppContext:
+    def create(
+        cls,
+        root: Path | None = None,
+        secrets: SecretStore | None = None,
+        http_factory: Callable[[], HttpClient] | None = None,
+    ) -> AppContext:
         paths = AppPaths(root or default_root())
         paths.ensure()
         settings = SettingsStore(paths.settings_file)
@@ -37,8 +51,18 @@ class AppContext:
         migrate(engine, APP_MIGRATIONS, "application")
         sessions = make_session_factory(engine)
         projects = ProjectService(sessions, paths.projects_dir(settings.settings))
+        ai = AIProviderManager(sessions, secrets if secrets is not None else KeyringSecretStore())
+        research = ResearchService(
+            projects, http_factory or (lambda: HttpClient(contact=settings.settings.http_contact))
+        )
+
+        def wpm_for(lang: str) -> int:
+            st = settings.settings
+            return st.narration_wpm_tr if lang == "tr" else st.narration_wpm_en
+
+        scripts = ScriptService(projects, wpm_for)
         log.info("Application data folder: %s", paths.root)
-        return cls(paths, settings, engine, sessions, projects)
+        return cls(paths, settings, engine, sessions, projects, ai, research, scripts)
 
     def set_projects_dir(self, path: Path | None) -> None:
         self.settings.update(projects_dir=str(path) if path else None)

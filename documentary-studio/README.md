@@ -4,13 +4,18 @@ A local, AI-assisted Windows desktop application for producing documentary-style
 script & scenes → automatic footage discovery → teleprompter recording → automatic edit → timeline → MP4.
 
 - Architecture & roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Current milestone report: [docs/MILESTONE_1.md](docs/MILESTONE_1.md)
+- Milestone reports: [1 — Foundation](docs/MILESTONE_1.md) · [2 — Research & Script](docs/MILESTONE_2.md)
 
 ## Status
 
-**Milestone 1 (Foundation) — complete.** Application shell, navigation, settings, logging, SQLite databases
-(full schema), project create / open / import / edit / remove-from-list, system check (FFmpeg / NVENC).
-Sections of later milestones are visible in the navigation and clearly marked as not yet available.
+| Milestone | State |
+|---|---|
+| 1 Foundation | ✅ complete |
+| 2 Research & Script | ✅ complete — AI providers (optional), Wikipedia/web/manual sources, fact review, script & scene editor |
+| 3–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
+
+The finished product is a normal Windows installer (`DocumentaryStudioSetup.exe`, Milestone 9).
+Until then, run it from source as below.
 
 ## Install (Windows 10/11)
 
@@ -25,6 +30,9 @@ py -3.12 -m venv .venv
 pip install -e .[dev]
 documentary-studio          # or: python -m documentary_studio
 ```
+
+Optional: to let the app use AI, open *Settings → AI providers* and add Claude API, OpenAI or a local
+Ollama model. Without one, everything works manually.
 
 Data is stored in `%USERPROFILE%\Documents\DocumentaryStudio` (override with the `DOCSTUDIO_HOME`
 environment variable). Each project is a self-contained folder that can be moved or copied; use

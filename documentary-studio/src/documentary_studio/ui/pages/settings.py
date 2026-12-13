@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from documentary_studio.projects.schemas import SUPPORTED_LANGUAGES
 from documentary_studio.system.ffmpeg import probe_ffmpeg
+from documentary_studio.ui.pages.ai_providers import AIProvidersCard
 from documentary_studio.ui.state import AppState
 from documentary_studio.ui.widgets.common import Card, muted, primary_button
 from documentary_studio.ui.workers import run_in_background
@@ -42,7 +44,14 @@ class SettingsPage(QWidget):
     def __init__(self, state: AppState) -> None:
         super().__init__()
         self.state = state
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        outer.addWidget(scroll)
+        inner = QWidget()
+        scroll.setWidget(inner)
+        root = QVBoxLayout(inner)
         root.setContentsMargins(28, 24, 28, 24)
         root.setSpacing(14)
         t = QLabel("Settings")
@@ -96,6 +105,9 @@ class SettingsPage(QWidget):
         video.body.addLayout(test_row)
         root.addWidget(video)
 
+        self.ai_card = AIProvidersCard(state)
+        root.addWidget(self.ai_card)
+
         defaults = Card("Defaults for new projects")
         dform = QFormLayout()
         self.language = QComboBox()
@@ -114,6 +126,9 @@ class SettingsPage(QWidget):
         dform.addRow("Target duration", self.duration)
         dform.addRow("Narration speed (English)", self.wpm_en)
         dform.addRow("Narration speed (Turkish)", self.wpm_tr)
+        self.contact = QLineEdit()
+        self.contact.setPlaceholderText("Optional, e.g. an e-mail address (sent to Wikipedia and imported sites)")
+        dform.addRow("Web research contact", self.contact)
         defaults.body.addLayout(dform)
         defaults.body.addWidget(muted("Narration speed is used to estimate scene durations before recording."))
         root.addWidget(defaults)
@@ -136,6 +151,7 @@ class SettingsPage(QWidget):
         self.duration.setValue(s.default_duration_min)
         self.wpm_en.setValue(s.narration_wpm_en)
         self.wpm_tr.setValue(s.narration_wpm_tr)
+        self.contact.setText(s.http_contact or "")
 
     def save(self) -> None:
         pdir = self.projects_dir.text().strip()
@@ -155,6 +171,7 @@ class SettingsPage(QWidget):
             default_duration_min=self.duration.value(),
             narration_wpm_en=self.wpm_en.value(),
             narration_wpm_tr=self.wpm_tr.value(),
+            http_contact=self.contact.text().strip() or None,
         )
         self.settings_saved.emit()
         QMessageBox.information(self, "Settings", "Settings saved.")

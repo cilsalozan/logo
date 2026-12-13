@@ -46,6 +46,7 @@ class AppSettings(BaseModel):
     default_duration_min: int = 15
     narration_wpm_en: int = 150
     narration_wpm_tr: int = 130
+    http_contact: str | None = Field(default=None, description="Optional contact added to the web User-Agent")
     window_geometry: str | None = None  # base64 Qt geometry
     last_project_id: str | None = None
 

@@ -1,0 +1,101 @@
+"""Polite HTTP access for research: identifies itself, respects robots.txt, limits size, never bypasses access
+controls (no login walls, no paywall circumvention, no CAPTCHA handling)."""
+
+from __future__ import annotations
+
+import logging
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+
+import httpx
+
+from documentary_studio import __version__
+from documentary_studio.core.errors import DocumentaryStudioError
+
+log = logging.getLogger(__name__)
+
+MAX_BYTES = 8 * 1024 * 1024
+BASE_UA = f"DocumentaryStudio/{__version__} (local documentary research tool)"
+
+
+class FetchError(DocumentaryStudioError):
+    pass
+
+
+class HttpClient:
+    def __init__(self, contact: str | None = None, transport: httpx.BaseTransport | None = None) -> None:
+        ua = f"{BASE_UA}; contact: {contact}" if contact else BASE_UA
+        self.user_agent = ua
+        self._client = httpx.Client(
+            headers={"User-Agent": ua, "Accept-Language": "en,tr;q=0.8"},
+            timeout=httpx.Timeout(30.0, connect=10.0),
+            follow_redirects=True,
+            transport=transport,
+        )
+        self._robots: dict[str, RobotFileParser | None] = {}
+
+    def close(self) -> None:
+        self._client.close()
+
+    def get_json(self, url: str, params: dict | None = None) -> dict:
+        try:
+            r = self._client.get(url, params=params)
+            r.raise_for_status()
+            return r.json()
+        except httpx.HTTPStatusError as exc:
+            raise FetchError(f"{urlsplit(url).netloc} returned HTTP {exc.response.status_code}.") from exc
+        except httpx.HTTPError as exc:
+            raise FetchError(f"Could not reach {urlsplit(url).netloc}: {exc}") from exc
+        except ValueError as exc:
+            raise FetchError(f"{urlsplit(url).netloc} returned an invalid response.") from exc
+
+    def allowed_by_robots(self, url: str) -> bool:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if origin not in self._robots:
+            parser: RobotFileParser | None = RobotFileParser()
+            try:
+                r = self._client.get(f"{origin}/robots.txt")
+                if r.status_code >= 400:
+                    parser = None  # no robots.txt → allowed
+                else:
+                    parser.parse(r.text.splitlines())
+            except httpx.HTTPError:
+                parser = None
+            self._robots[origin] = parser
+        parser = self._robots[origin]
+        return True if parser is None else parser.can_fetch(self.user_agent, url)
+
+    def fetch_page(self, url: str) -> tuple[str, str, str]:
+        """Return (final_url, content_type, text). Raises FetchError with a readable message."""
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            raise FetchError("Please enter a full web address starting with http:// or https://")
+        if not self.allowed_by_robots(url):
+            raise FetchError(
+                f"{parts.netloc} does not allow automated access to this page (robots.txt). "
+                "Add the source manually and paste the relevant text instead."
+            )
+        try:
+            with self._client.stream("GET", url) as r:
+                if r.status_code in (401, 402, 403):
+                    raise FetchError(
+                        f"{parts.netloc} refused access (HTTP {r.status_code}); the page may require a login or "
+                        "subscription. Add it manually instead."
+                    )
+                r.raise_for_status()
+                ctype = r.headers.get("content-type", "").split(";")[0].strip().lower()
+                if ctype not in ("text/html", "application/xhtml+xml", "text/plain", ""):
+                    raise FetchError(f"Unsupported content type '{ctype}'. Only web pages can be imported for now.")
+                chunks, size = [], 0
+                for chunk in r.iter_bytes():
+                    size += len(chunk)
+                    if size > MAX_BYTES:
+                        raise FetchError("The page is too large to import (over 8 MB).")
+                    chunks.append(chunk)
+                encoding = r.encoding or "utf-8"
+                return str(r.url), ctype, b"".join(chunks).decode(encoding, errors="replace")
+        except httpx.HTTPStatusError as exc:
+            raise FetchError(f"{parts.netloc} returned HTTP {exc.response.status_code}.") from exc
+        except httpx.HTTPError as exc:
+            raise FetchError(f"Could not reach {parts.netloc}: {exc}") from exc

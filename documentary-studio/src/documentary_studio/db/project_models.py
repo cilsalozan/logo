@@ -75,6 +75,7 @@ class Source(IdMixin, TimestampMixin, ProjectBase):
     reliability: Mapped[int] = mapped_column(Integer, default=3)
     snapshot_path: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str] = mapped_column(Text, default="")
+    origin: Mapped[str] = mapped_column(String(16), default="manual")  # manual|url|wikipedia|mcp (v2)
 
     project: Mapped[Project] = relationship(back_populates="sources")
     items: Mapped[list[ResearchItem]] = relationship(back_populates="source")
@@ -91,6 +92,9 @@ class ResearchItem(IdMixin, TimestampMixin, ProjectBase):
     verification: Mapped[str] = mapped_column(String(16), default=Verification.UNCERTAIN)
     contradicts_item_id: Mapped[str | None] = mapped_column(ForeignKey("research_items.id"))
     approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Verbatim passage from the source that supports ``text`` (schema v2). AI-extracted facts are only
+    # kept when this excerpt is actually found in the stored source text.
+    excerpt: Mapped[str | None] = mapped_column(Text)
 
     source: Mapped[Source] = relationship(back_populates="items")
 
@@ -136,6 +140,8 @@ class Scene(IdMixin, TimestampMixin, ProjectBase):
     source_refs_json: Mapped[str] = mapped_column(Text, default="[]")
     status: Mapped[str] = mapped_column(String(20), default=SceneStatus.DRAFT)
     approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Scenes removed from the script but still referenced by media/recordings are archived, never deleted (v2).
+    archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     script: Mapped[Script] = relationship(back_populates="scenes")
     media_links: Mapped[list[SceneMedia]] = relationship(back_populates="scene", cascade="all, delete-orphan")

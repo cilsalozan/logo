@@ -28,9 +28,30 @@ def _create_all(metadata: MetaData) -> Callable[[Connection], None]:
     return run
 
 
-# Version 1 = initial full schema. Future versions append e.g. (2, add_column_x).
+def _add_columns(table: str, columns: list[tuple[str, str]]) -> Callable[[Connection], None]:
+    """Add columns if missing (a fresh v1 create_all already contains them via the current models)."""
+
+    def run(conn: Connection) -> None:
+        existing = {c["name"] for c in inspect(conn).get_columns(table)}
+        for name, ddl in columns:
+            if name not in existing:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+    return run
+
+
+def _project_v2(conn: Connection) -> None:
+    _add_columns("scenes", [("archived", "BOOLEAN NOT NULL DEFAULT 0")])(conn)
+    _add_columns("research_items", [("excerpt", "TEXT")])(conn)
+    _add_columns("sources", [("origin", "VARCHAR(16) NOT NULL DEFAULT 'manual'")])(conn)
+
+
+# Version 1 = initial full schema. Each later version is an additive, idempotent change.
 APP_MIGRATIONS: list[Migration] = [(1, _create_all(AppBase.metadata))]
-PROJECT_MIGRATIONS: list[Migration] = [(1, _create_all(ProjectBase.metadata))]
+PROJECT_MIGRATIONS: list[Migration] = [
+    (1, _create_all(ProjectBase.metadata)),
+    (2, _project_v2),
+]
 
 APP_SCHEMA_VERSION = APP_MIGRATIONS[-1][0]
 PROJECT_SCHEMA_VERSION = PROJECT_MIGRATIONS[-1][0]
