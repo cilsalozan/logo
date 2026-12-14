@@ -1,7 +1,8 @@
 name: Documentary Studio - Windows test build
 
 # Builds an unsigned, portable test build of Documentary Studio for Windows on every push that touches the app.
-# Download it from the run's "Artifacts" section, unzip, and start DocumentaryStudio.exe.
+# Download: https://github.com/<owner>/<repo>/releases/download/docstudio-test-build/DocumentaryStudio-windows-test.zip
+# (a rolling pre-release, replaced by every successful build), or from the run's "Artifacts" section.
 # (The real installer comes in Milestone 9.)
 
 on:
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # to update the rolling "test build" pre-release with the new zip
 
 concurrency:
   group: docstudio-windows-${{ github.ref }}
@@ -110,3 +111,27 @@ jobs:
           name: selfcheck-report
           path: documentary-studio/dist/selfcheck.json
           if-no-files-found: ignore
+
+      - name: Publish rolling test-build pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $zip = "dist\DocumentaryStudio-windows-test.zip"
+          Compress-Archive -Path dist\DocumentaryStudio -DestinationPath $zip -CompressionLevel Optimal
+          $tag = "docstudio-test-build"
+          $short = $env:GITHUB_SHA.Substring(0, 7)
+          gh release delete $tag --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          $notes = @"
+          Automatic **test build** of Documentary Studio (commit $short, branch $env:GITHUB_REF_NAME).
+
+          1. Download **DocumentaryStudio-windows-test.zip** below and unzip it (right-click -> Extract All).
+          2. Start **DocumentaryStudio.exe** in the extracted folder.
+          3. The build is unsigned: if Windows SmartScreen appears, click *More info* -> *Run anyway*.
+
+          Not an installer yet (that comes in Milestone 9). Your projects live in Documents\DocumentaryStudio and
+          are never touched when you replace this folder with a newer build. FFmpeg is included (GPL build,
+          see _internal\ffmpeg\LICENSE.txt).
+          "@
+          gh release create $tag $zip --prerelease --target $env:GITHUB_SHA `
+            --title "Documentary Studio - Windows test build ($short)" --notes $notes
