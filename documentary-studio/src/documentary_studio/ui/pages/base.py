@@ -9,7 +9,7 @@ from typing import Any
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QStackedWidget, QVBoxLayout, QWidget
 
 from documentary_studio.ui.state import AppState
-from documentary_studio.ui.widgets.common import muted, show_error
+from documentary_studio.ui.widgets.common import muted, set_enabled_why, show_error
 from documentary_studio.ui.workers import run_in_background
 
 log = logging.getLogger(__name__)
@@ -22,6 +22,7 @@ class ProjectPage(QWidget):
         super().__init__()
         self.state = state
         self._busy_widgets: list[QWidget] = []
+        self.is_busy = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 18)
         outer.setSpacing(10)
@@ -73,11 +74,17 @@ class ProjectPage(QWidget):
 
     def set_busy(self, text: str | None) -> None:
         on = bool(text)
+        self.is_busy = on
         self.busy_label.setText(text or "")
         self.busy_label.setVisible(on)
         self.busy_bar.setVisible(on)
         for w in self._busy_widgets:
-            w.setEnabled(not on)
+            set_enabled_why(w, not on, "wait until the current task has finished")
+        if not on:
+            self.update_actions()
+
+    def update_actions(self) -> None:  # override: re-apply which buttons are usable (and why not)
+        pass
 
     def run_task(
         self,

@@ -11,6 +11,7 @@ class AppState(QObject):
     project_opened = Signal(str)  # project id
     project_closed = Signal()
     project_changed = Signal(str)  # metadata/status changed
+    request_page = Signal(str)  # a page asks the main window to show another page (nav key)
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()

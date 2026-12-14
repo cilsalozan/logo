@@ -61,6 +61,15 @@ class LicenseAcknowledgementRequired(ValidationError):
 # ----------------------------------------------------------------------------------------------- DTOs
 
 
+def clean_api_key(key: str | None) -> str | None:
+    """Tidy a pasted key: surrounding spaces/quotes and a copied "Authorization:"/"Bearer" prefix are removed."""
+    if not key:
+        return None
+    k = key.strip().strip("\"'").strip()
+    k = re.sub(r"^(authorization\s*:\s*)?(bearer\s+)?", "", k, flags=re.IGNORECASE).strip()
+    return k or None
+
+
 class ProviderStatus(BaseModel):
     name: str
     display_name: str
@@ -219,10 +228,37 @@ class MediaService:
         """Store (or with an empty value remove) a provider API key in the OS keyring."""
         if name not in ALL_PROVIDERS or not ALL_PROVIDERS[name].needs_key:
             raise ValidationError(f"{name} does not use an API key.")
-        if key and key.strip():
-            self.secrets.set(self._key_name(name), key.strip())
+        key = clean_api_key(key)
+        if key:
+            self.secrets.set(self._key_name(name), key)
         else:
             self.secrets.delete(self._key_name(name))
+
+    def test_provider(self, name: str, key: str | None = None) -> str:
+        """Run one tiny search to check that a source answers and accepts the key. Returns a short message.
+
+        ``key`` tests a key before it is saved; without it the stored key is used. Raises ValidationError with
+        the reason (refused key, rate limit, no connection).
+        """
+        cls = ALL_PROVIDERS.get(name)
+        if cls is None:
+            raise ValidationError(f"Unknown media provider '{name}'.")
+        if cls.needs_key:
+            key = clean_api_key(key) or self.secrets.get(self._key_name(name))
+            if not key:
+                raise ValidationError(f"Paste your {cls.display_name} API key first.")
+        kind = "image" if "image" in cls.kinds else cls.kinds[0]
+        http = self.http_factory()
+        try:
+            found = cls(http, key).search(MediaQuery(text="mountain", kind=kind, per_page=3))
+        except FetchError as exc:
+            msg = str(exc).replace("Check the API key in Settings.", "").strip()
+            if cls.needs_key:
+                msg += " Check that the whole key was copied."
+            raise ValidationError(f"{cls.display_name} test failed: {msg}") from exc
+        finally:
+            http.close()
+        return f"{cls.display_name} works ({len(found)} test result(s) for 'mountain')."
 
     def _providers(self, http: HttpClient) -> list[MediaProvider]:
         out = []

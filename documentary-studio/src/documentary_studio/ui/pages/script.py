@@ -28,7 +28,7 @@ from documentary_studio.script.service import MergeReport, SceneDTO, SceneUpdate
 from documentary_studio.script.text import estimate_duration_us, word_count
 from documentary_studio.ui.pages.base import ProjectPage
 from documentary_studio.ui.theme import MUTED, OK, WARN
-from documentary_studio.ui.widgets.common import Card, muted, primary_button
+from documentary_studio.ui.widgets.common import Card, muted, primary_button, set_enabled_why
 
 PRESENTER_OPTIONS = [
     ("auto", "Automatic (decided by presentation style)"),
@@ -153,7 +153,7 @@ class VersionsDialog(QDialog):
         self.list.currentRowChanged.connect(
             lambda r: self.preview.setPlainText(ctx.scripts.snapshot_text(pid, self.snapshots[r].id) if r >= 0 else "")
         )
-        self.btn_restore.setEnabled(bool(self.snapshots))
+        set_enabled_why(self.btn_restore, bool(self.snapshots), "no earlier versions are saved yet")
         self.btn_restore.clicked.connect(self.accept)
         if self.snapshots:
             self.list.setCurrentRow(0)
@@ -384,12 +384,11 @@ class ScriptPage(ProjectPage):
         else:
             self._load_scene(None)
         provider = self.state.ctx.ai.default()
-        self.btn_generate.setEnabled(provider.available)
-        self.btn_generate.setToolTip(
-            ""
-            if provider.available
-            else "No AI provider configured (Settings → AI providers). You can also write the "
-            "script yourself, create an outline, or let Claude Desktop write it via MCP."
+        set_enabled_why(
+            self.btn_generate,
+            provider.available,
+            "no AI provider is set up (Settings → AI providers, optional). You can also write or paste the "
+            "script yourself with 'Edit full script…', or start from 'Create outline'.",
         )
 
     def _scene_selected(self, row: int) -> None:
@@ -421,8 +420,11 @@ class ScriptPage(ProjectPage):
             self.btn_revert,
         ):
             w.setEnabled(has and not scene.archived)
+        why = "select a scene in the list first" if not has else "this scene is removed; press 'Restore scene' first"
         for b in (self.btn_up, self.btn_down, self.btn_remove, self.btn_approve, self.btn_unapprove):
-            b.setEnabled(has and not scene.archived)
+            set_enabled_why(b, has and not scene.archived, why)
+        for b in (self.btn_suggest, self.btn_facts, self.btn_save, self.btn_revert):
+            set_enabled_why(b, has and not scene.archived, why)
         self.btn_restore.setVisible(has and scene.archived)
         if scene is None:
             self.scene_header.setText(

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -34,7 +35,7 @@ from documentary_studio.ui.recording.capture import CameraFormat, CaptureBackend
 from documentary_studio.ui.recording.meter import LevelMeter
 from documentary_studio.ui.recording.teleprompter import TeleprompterView
 from documentary_studio.ui.theme import BAD, MUTED, OK, WARN
-from documentary_studio.ui.widgets.common import Card, muted, primary_button, show_error
+from documentary_studio.ui.widgets.common import Card, HintBar, muted, primary_button, set_enabled_why, show_error
 from documentary_studio.ui.workers import run_in_background
 
 log = logging.getLogger(__name__)
@@ -98,9 +99,11 @@ class RecordingPage(ProjectPage):
         self.mode = QComboBox()
         self.mode.addItem("Scene by scene", "scene")
         self.mode.addItem("Continuous (whole script)", "continuous")
+        self.mode.addItem("Free recording (no script needed)", "free")
         self.mode.setToolTip(
             "Scene by scene: one file per take, retakes are easy.\n"
-            "Continuous: one long recording; scene changes are marked as you scroll the teleprompter."
+            "Continuous: one long recording; scene changes are marked as you scroll the teleprompter.\n"
+            "Free recording: record right away without a script; assign the take to a scene later."
         )
         self.camera = QComboBox()
         self.camera.setMinimumWidth(180)
@@ -141,6 +144,8 @@ class RecordingPage(ProjectPage):
         cl.setContentsMargins(0, 0, 0, 0)
         vsplit = QSplitter(Qt.Orientation.Vertical)
         prev_card = Card()
+        self.hint = HintBar()
+        prev_card.body.addWidget(self.hint)
         self.preview_stack = QStackedWidget()
         self.preview_msg = QLabel("Camera preview appears here.")
         self.preview_msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -243,6 +248,9 @@ class RecordingPage(ProjectPage):
         tb.addWidget(self.btn_use)
         tb.addWidget(self.btn_reject)
         right.body.addLayout(tb)
+        self.btn_assign = primary_button("Assign to scene…")
+        self.btn_assign.setToolTip("Attach this free recording to a scene so the editor can use it.")
+        right.body.addWidget(self.btn_assign)
         tb2 = QHBoxLayout()
         self.btn_play = QPushButton("Play")
         self.btn_show = QPushButton("Show file")
@@ -283,6 +291,7 @@ class RecordingPage(ProjectPage):
         self.btn_reject.clicked.connect(self.reject_take)
         self.btn_play.clicked.connect(self.play_take)
         self.btn_show.clicked.connect(self.show_take)
+        self.btn_assign.clicked.connect(self.assign_take)
         self._countdown_timer = QTimer(self)
         self._countdown_timer.setInterval(1000)
         self._countdown_timer.timeout.connect(self._countdown_tick)
@@ -575,8 +584,14 @@ class RecordingPage(ProjectPage):
         if not self.pid:
             return
         continuous = self.mode.currentData() == "continuous"
+        free = self.mode.currentData() == "free"
         sid = self.scene_id
-        if continuous:
+        if free:
+            takes = self.guarded(
+                "Could not load takes", lambda: self.state.ctx.recording.list_takes(self.pid, free=True)
+            )
+            self.takes_title.setText("Free recordings (assign each to a scene)")
+        elif continuous:
             takes = self.guarded(
                 "Could not load takes", lambda: self.state.ctx.recording.list_takes(self.pid, continuous=True)
             )
@@ -588,11 +603,16 @@ class RecordingPage(ProjectPage):
         else:
             takes = []
         for t in takes or []:
-            if t.mode != ("continuous" if continuous else "scene"):
+            if free:
+                if t.mode != "free":
+                    continue
+            elif t.mode != ("continuous" if continuous else "scene") and not (not continuous and t.mode == "free"):
                 continue
             star = "★ " if t.is_selected else ""
             when = t.created_at.strftime("%d %b %H:%M") if t.created_at else ""
             label = f"Part {t.take_number}" if continuous else f"Take {t.take_number}"
+            if free:
+                label = f"Free take {t.take_number}"
             extra = []
             if t.status not in ("ok",):
                 extra.append(t.status)
@@ -602,6 +622,10 @@ class RecordingPage(ProjectPage):
                 extra.append("⚠ script changed")
             if continuous:
                 extra.append(f"{sum(1 for m in t.markers if m.kind == 'scene_start')} scene marks")
+            if free:
+                extra.append(f"→ {t.scene_label}" if t.scene_label else "not assigned to a scene yet")
+            elif t.mode == "free":
+                extra.append("free recording")
             if not t.file_exists:
                 extra.append("FILE MISSING")
             text = f"{star}{label} · {fmt_s(t.duration_s)} · {when}" + (f"\n{' · '.join(extra)}" if extra else "")
@@ -624,13 +648,37 @@ class RecordingPage(ProjectPage):
     def _update_take_buttons(self) -> None:
         t = self.selected_take
         busy = self.phase != "idle"
-        self.btn_use.setEnabled(
-            bool(t and t.mode == "scene" and not t.is_selected and t.status in ("ok", "recovered")) and not busy
-        )
-        self.btn_reject.setEnabled(bool(t) and not busy)
+        free = self.mode.currentData() == "free"
+        if busy:
+            why = "not while recording"
+        elif t is None:
+            why = "select a take in the list first"
+        else:
+            why = ""
+        if why:
+            use_why = why
+        elif t.mode == "continuous":
+            use_why = "continuous recordings are split into scenes automatically"
+        elif t.scene_id is None:
+            use_why = "assign this free recording to a scene first"
+        elif t.is_selected:
+            use_why = "it is already the take used for this scene"
+        elif t.status == "rejected":
+            use_why = "it was rejected; press Restore first"
+        elif t.status not in ("ok", "recovered"):
+            use_why = "this take is damaged and cannot be used"
+        else:
+            use_why = ""
+        self.btn_use.setVisible(not free)
+        set_enabled_why(self.btn_use, not use_why, use_why)
+        set_enabled_why(self.btn_reject, not why, why)
         self.btn_reject.setText("Restore" if t and t.status == "rejected" else "Reject")
-        self.btn_play.setEnabled(bool(t and t.file_exists))
-        self.btn_show.setEnabled(bool(t and t.file_exists))
+        file_why = why or ("" if t and t.file_exists else "the file is missing")
+        set_enabled_why(self.btn_play, not file_why, file_why)
+        set_enabled_why(self.btn_show, not file_why, file_why)
+        self.btn_assign.setVisible(free)
+        assign_why = why or ("" if self.scenes else "there are no scenes yet; write the script first (Script & Scenes)")
+        set_enabled_why(self.btn_assign, not assign_why, assign_why)
 
     # ------------------------------------------------------------------ prompter settings
 
@@ -688,25 +736,66 @@ class RecordingPage(ProjectPage):
         )
         has_scenes = bool(self.scenes)
         idle = self.phase == "idle"
-        continuous = self.mode.currentData() == "continuous"
+        mode = self.mode.currentData()
+        continuous = mode == "continuous"
         if self.phase == "recording":
             self.btn_record.setText("■  Stop  (F9)")
         elif self.phase == "paused":
             self.btn_record.setText("■  Finish  (F9)")
         else:
             self.btn_record.setText("●  Record  (F9)")
-        self.btn_record.setEnabled(
-            (has_dev and has_scenes and idle) or self.phase in ("recording", "paused", "countdown")
-        )
+        if not idle:
+            rec_why = ""
+        elif self.backend is None:
+            rec_why = "the camera/microphone system is not ready; open this page again"
+        elif not has_dev:
+            rec_why = "choose a camera or a microphone above"
+        elif mode != "free" and not has_scenes:
+            rec_why = "there is no script yet; write one in Script & Scenes, or switch Mode to 'Free recording'"
+        elif mode == "scene" and not self.scene_id:
+            rec_why = "select the scene to record in the list on the left"
+        else:
+            rec_why = ""
+        set_enabled_why(self.btn_record, not rec_why, rec_why)
         self.btn_pause.setVisible(continuous)
-        self.btn_pause.setEnabled(self.phase in ("recording", "paused"))
+        set_enabled_why(self.btn_pause, self.phase in ("recording", "paused"), "only while recording")
         self.btn_pause.setText("Resume" if self.phase == "paused" else "Pause")
         self.btn_retake.setVisible(continuous)
-        self.btn_retake.setEnabled(self.phase == "recording")
-        for w in (self.mode, self.camera, self.fmt, self.mic, self.btn_devices):
-            w.setEnabled(idle)
-        self.fmt.setEnabled(idle and self.fmt.count() > 0)
+        set_enabled_why(self.btn_retake, self.phase == "recording", "only while recording")
+        for w in (self.mode, self.camera, self.mic, self.btn_devices):
+            set_enabled_why(w, idle, "not while recording; stop first")
+        set_enabled_why(
+            self.fmt,
+            idle and self.fmt.count() > 0,
+            "not while recording; stop first" if not idle else "no camera is selected",
+        )
+        self._update_hint(idle, has_dev, has_scenes, mode)
         self._update_take_buttons()
+
+    def _update_hint(self, idle: bool, has_dev: bool, has_scenes: bool, mode: str) -> None:
+        if not idle:
+            self.hint.clear()
+        elif mode != "free" and not has_scenes:
+            self.hint.show_hint(
+                "No script yet, so there is nothing for the teleprompter. Write or paste the script first, or "
+                "record right away and assign the take to a scene later.",
+                [
+                    ("Write the script", lambda: self.state.request_page.emit("script")),
+                    ("Record without script", self.use_free_mode),
+                ],
+            )
+        elif self.backend is not None and not has_dev:
+            self.hint.show_hint("Choose a camera or a microphone above to record.")
+        elif mode == "free" and has_scenes:
+            self.hint.show_hint(
+                "Free recording: the take is not linked to a scene. Use 'Assign to scene…' afterwards so the "
+                "editor can use it."
+            )
+        else:
+            self.hint.clear()
+
+    def use_free_mode(self) -> None:
+        self.mode.setCurrentIndex(self.mode.findData("free"))
 
     def _mode_changed(self) -> None:
         self._end_session()
@@ -747,7 +836,7 @@ class RecordingPage(ProjectPage):
             self.stop_recording()
 
     def start_recording(self) -> None:
-        if self.backend is None or not self.scenes or self.phase != "idle":
+        if self.backend is None or self.phase != "idle" or not self.btn_record.isEnabled():
             return
         d = self.guarded("Disk check failed", lambda: self.state.ctx.recording.disk_status(self.pid))
         if d is not None and d.low:
@@ -784,11 +873,10 @@ class RecordingPage(ProjectPage):
         self._begin()
 
     def _begin(self) -> None:
-        continuous = self.mode.currentData() == "continuous"
         kind = "audio_only" if self.camera.currentData() in (None, NO_CAMERA) else "av"
         try:
             session = self._ensure_session()
-            sid = None if continuous else self.scene_id
+            sid = self.scene_id if self.mode.currentData() == "scene" else None
             self.take = self.state.ctx.recording.begin_take(self.pid, session, sid, kind)
             self.phase = "recording"
             self.rec_label.setText("● starting…")
@@ -911,6 +999,23 @@ class RecordingPage(ProjectPage):
         if t and self.guarded(
             "Could not select the take", lambda: self.state.ctx.recording.select_take(self.pid, t.id)
         ):
+            self._after_take()
+
+    def assign_take(self) -> None:
+        t = self.selected_take
+        if t is None or t.mode != "free" or not self.scenes:
+            return
+        labels = [f"Scene {s.order_index + 1} · {s.title or '(untitled)'}" for s in self.scenes]
+        options = [*labels, "(not assigned)"]
+        current = next((i for i, s in enumerate(self.scenes) if s.scene_id == t.scene_id), len(labels))
+        choice, ok = QInputDialog.getItem(
+            self, "Assign to scene", f"Use free take {t.take_number} for:", options, current, False
+        )
+        if not ok:
+            return
+        idx = options.index(choice)
+        sid = self.scenes[idx].scene_id if idx < len(self.scenes) else None
+        if self.guarded("Could not assign the take", lambda: self.state.ctx.recording.assign_take(self.pid, t.id, sid)):
             self._after_take()
 
     def reject_take(self) -> None:

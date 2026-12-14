@@ -101,6 +101,46 @@
 
 The UI tests use a **fake capture backend** that writes a real one-second Matroska clip with FFmpeg.
 
+## Update 0.4.1, after the first real test
+
+What came up in the first real test, and what changed:
+
+### "I can't press Record"
+Record needed a script, but nothing said so.
+- **Free recording (no script needed)** is a third Mode. It records right away into `Recording/Free/`. Later, on
+  the Takes panel, **Assign to scene…** attaches the take to a scene, so the editor can use it. You can also
+  detach it again. The file is never moved or changed.
+- A new project now shows a hint above the preview, with two buttons: **Write the script** (opens Script &
+  Scenes) and **Record without script** (switches to Free recording).
+
+![No script yet](screenshots/10_recording_no_script_hint.png)
+
+### Every greyed-out button now says why
+Hover over a disabled button to see why it is disabled and what to do. For example:
+- "choose a camera or a microphone above";
+- "approve it first; nothing is downloaded before approval";
+- "select a scene in the list first".
+
+This covers Recording Studio, Media Library, Script & Scenes, Research, Projects and the AI provider settings.
+
+### Adding the Pexels / Pixabay key was hard to find
+The key fields were only at the bottom of Settings.
+- The Media Library now shows **which sources are searched** ("Searching: Wikimedia Commons, NASA, … · not used
+  yet: Pexels, Pixabay (free key needed)"). An **Add API key…** hint and a **Media sources & keys…** button open
+  the key settings right there.
+- **Save & test** stores the key, then checks it at once with a tiny search: "✓ key works" or "✗ key refused".
+  Pressing Enter in the field does the same, and **Test** checks a key that is already saved.
+- A key pasted with quotes, spaces or a copied `Authorization:` / `Bearer` prefix is cleaned up automatically.
+
+![Media sources hint](screenshots/11_media_sources_hint.png)
+![Media sources & keys](screenshots/12_media_sources_dialog.png)
+
+Tests: **96 passed**. The new tests cover:
+- free recording, assigning, moving and detaching takes;
+- the page without a script;
+- the media hint and the key dialog;
+- a wrong key and a pasted `Authorization:` prefix.
+
 ## Limitations
 - **No real camera or microphone has been used yet.** This development environment has none, so real capture
   (Qt Multimedia / Media Foundation) is untested. Your first real recording is the true test. If anything looks

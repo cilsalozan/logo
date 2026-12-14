@@ -45,8 +45,17 @@ from documentary_studio.media.service import (
     SceneCoverage,
 )
 from documentary_studio.ui.pages.base import ProjectPage
+from documentary_studio.ui.pages.media_settings import MediaSourcesDialog, sources_summary
 from documentary_studio.ui.theme import BAD, MUTED, OK, WARN
-from documentary_studio.ui.widgets.common import Card, muted, primary_button, show_error
+from documentary_studio.ui.widgets.common import (
+    Card,
+    HintBar,
+    muted,
+    primary_button,
+    set_base_tooltip,
+    set_enabled_why,
+    show_error,
+)
 from documentary_studio.ui.workers import run_in_background
 
 log = logging.getLogger(__name__)
@@ -375,7 +384,7 @@ class DetailPanel(QWidget):
             self.btn_play,
             self.btn_stop,
         ):
-            w.setEnabled(False)
+            set_enabled_why(w, False, "select an item in the gallery first")
         self.progress.hide()
         if a is None:
             self.image.setPixmap(QPixmap())
@@ -436,21 +445,50 @@ class DetailPanel(QWidget):
         self.dl_status.setToolTip(a.local_path or "")
         self.dl_status.setStyleSheet(f"color:{BAD}" if a.download_status == "failed" else "")
         in_scene = a.scene_id is not None
-        self.btn_approve.setEnabled(in_scene and a.link_approval != "approved" and lic.risk != "red")
-        self.btn_approve.setToolTip("" if lic.risk != "red" else "This license does not allow use in your video.")
-        self.btn_reject.setEnabled(in_scene and a.link_approval != "rejected")
-        self.btn_reset.setEnabled(in_scene and a.link_approval in ("approved", "rejected"))
-        self.btn_unlink.setEnabled(in_scene)
+        not_in_scene = "this view shows the whole library; select a scene on the left to decide for that scene"
+        set_base_tooltip(self.btn_approve, "")
+        set_enabled_why(
+            self.btn_approve,
+            in_scene and a.link_approval != "approved" and lic.risk != "red",
+            "its license does not allow use in your video"
+            if lic.risk == "red"
+            else not_in_scene
+            if not in_scene
+            else "it is already approved for this scene",
+        )
+        set_enabled_why(
+            self.btn_reject,
+            in_scene and a.link_approval != "rejected",
+            not_in_scene if not in_scene else "it is already rejected for this scene",
+        )
+        set_enabled_why(
+            self.btn_reset,
+            in_scene and a.link_approval in ("approved", "rejected"),
+            not_in_scene if not in_scene else "nothing to undo: it is neither approved nor rejected yet",
+        )
+        set_enabled_why(self.btn_unlink, in_scene, not_in_scene)
         can_dl = a.origin == "provider" and a.approval == "approved" and a.download_status != "done"
-        self.btn_download.setEnabled(can_dl and not downloading)
+        if a.origin != "provider":
+            dl_why = "imported files are already in the project"
+        elif a.download_status == "done":
+            dl_why = "it is already downloaded"
+        elif a.approval != "approved":
+            dl_why = "approve it first; nothing is downloaded before approval"
+        else:
+            dl_why = "the download is running"
+        set_enabled_why(self.btn_download, can_dl and not downloading, dl_why)
         self.btn_download.setText("Resume download" if a.download_status in ("failed", "cancelled") else "Download")
-        self.btn_cancel.setEnabled(downloading)
+        set_enabled_why(self.btn_cancel, downloading, "no download is running")
         if downloading:
             self.progress.show()
             self.progress.setRange(0, 0)
-        self.btn_page.setEnabled(bool(a.page_url))
-        self.btn_folder.setEnabled(bool(a.local_path))
-        self.btn_play.setEnabled(a.kind == "video" and bool(a.local_path or a.preview_url or a.provider == "nasa"))
+        set_enabled_why(self.btn_page, bool(a.page_url), "the source gave no web page for this item")
+        set_enabled_why(self.btn_folder, bool(a.local_path), "it is not downloaded yet")
+        set_enabled_why(
+            self.btn_play,
+            a.kind == "video" and bool(a.local_path or a.preview_url or a.provider == "nasa"),
+            "images have no video preview" if a.kind != "video" else "the source offers no preview for this clip",
+        )
 
     def set_progress(self, done: int, total: int | None) -> None:
         self.progress.show()
@@ -518,6 +556,8 @@ class MediaPage(ProjectPage):
         self.btn_stop.hide()
         self.btn_import = QPushButton("Import files…")
         self.btn_credits = QPushButton("Credits…")
+        self.btn_sources = QPushButton("Media sources && keys…")
+        self.btn_sources.setToolTip("Switch sources on or off and add your free Pexels / Pixabay API keys.")
         self.filter = QComboBox()
         for key, label in FILTERS:
             self.filter.addItem(label, key)
@@ -527,7 +567,12 @@ class MediaPage(ProjectPage):
         bar.addWidget(QLabel("Show"))
         bar.addWidget(self.filter)
         bar.addWidget(self.btn_credits)
+        bar.addWidget(self.btn_sources)
         root.addLayout(bar)
+        self.sources_line = muted("")
+        root.addWidget(self.sources_line)
+        self.hint = HintBar()
+        root.addWidget(self.hint)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         left = Card("Scenes")
@@ -560,7 +605,9 @@ class MediaPage(ProjectPage):
         root.addWidget(split, 1)
         self.register_busy(self.btn_find, self.btn_find_all, self.btn_import)
 
-        self.scene_list.currentRowChanged.connect(lambda _r: (self.result.setText(""), self._load_gallery()))
+        self.scene_list.currentRowChanged.connect(
+            lambda _r: (self.result.setText(""), self._load_gallery(), self.update_actions())
+        )
         self.scene_list.asset_dropped.connect(self._assign)
         self.filter.currentIndexChanged.connect(lambda _i: self._load_gallery())
         self.gallery.currentItemChanged.connect(lambda *_: self._show_selected())
@@ -569,6 +616,7 @@ class MediaPage(ProjectPage):
         self.btn_stop.clicked.connect(self._stop_find)
         self.btn_import.clicked.connect(self.import_files)
         self.btn_credits.clicked.connect(self.show_credits)
+        self.btn_sources.clicked.connect(self.open_sources)
         d = self.detail
         d.btn_approve.clicked.connect(self.approve)
         d.btn_reject.clicked.connect(lambda: self._decide("reject"))
@@ -611,10 +659,9 @@ class MediaPage(ProjectPage):
         self.scene_list.blockSignals(False)
         total = len(self.coverage)
         self._update_summary()
-        for w in (self.btn_find, self.btn_find_all):
-            w.setEnabled(bool(total))
         if total:
             self.scene_list.setCurrentRow(row)
+        self.update_actions()
         self._load_gallery()
         if self._resumed_for != self.pid:
             self._resumed_for = self.pid
@@ -692,6 +739,49 @@ class MediaPage(ProjectPage):
             self._update_summary()
         self._load_gallery(select_id)
         self.state.project_changed.emit(self.pid)
+
+    def update_actions(self) -> None:
+        """Which search buttons work right now, why not, and what to do about it."""
+        if not self.pid:
+            return
+        statuses = self.state.ctx.media.provider_status()
+        line, need_key = sources_summary(statuses)
+        self.sources_line.setText(line)
+        usable = any(st.usable for st in statuses)
+        total = len(self.coverage)
+        if self.is_busy:
+            why = "wait until the current task has finished"
+        elif not total:
+            why = "there are no scenes yet; write the script first (Script & Scenes)"
+        elif not usable:
+            why = "no media source is switched on; open 'Media sources & keys…'"
+        else:
+            why = ""
+        set_enabled_why(self.btn_find, not why and bool(self.scene_id), why or "select a scene on the left first")
+        set_enabled_why(self.btn_find_all, not why, why)
+        set_enabled_why(self.btn_credits, bool(total), "there are no scenes yet")
+        if not total:
+            self.hint.show_hint(
+                "No scenes yet. Footage is searched scene by scene, so write or paste the script first.",
+                [("Go to Script & Scenes", lambda: self.state.request_page.emit("script"))],
+            )
+        elif not usable:
+            self.hint.show_hint("All media sources are switched off.", [("Media sources & keys…", self.open_sources)])
+        elif need_key:
+            names = " and ".join(need_key)
+            self.hint.show_hint(
+                f"{names} {'is' if len(need_key) == 1 else 'are'} not searched yet because the free API key is "
+                "missing. Add it for much more footage (or switch the source off to hide this tip).",
+                [("Add API key…", self.open_sources)],
+            )
+        else:
+            self.hint.clear()
+
+    def open_sources(self) -> None:
+        dlg = MediaSourcesDialog(self.state, self)
+        dlg.card._on_change = self.update_actions
+        dlg.exec()
+        self.update_actions()
 
     def _update_summary(self) -> None:
         total = len(self.coverage)

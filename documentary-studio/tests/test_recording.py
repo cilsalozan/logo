@@ -170,3 +170,47 @@ def test_validation(ctx, pid):
         ctx.recording.begin_take(pid, sess, None, "av")
     d = ctx.recording.disk_status(pid)
     assert d.free_bytes > 0 and d.minutes_left_hd > 0
+
+
+@needs_ffmpeg
+def test_free_recording_without_script_then_assign(ctx, moon):
+    pid = ctx.projects.create_project(moon).id  # brand-new project: no script at all
+    sess = ctx.recording.start_session(pid, "free", None, "mic")
+    t1 = ctx.recording.begin_take(pid, sess, None, "audio_only")
+    assert Path(t1.file_path).parent.name == "Free" and t1.file_path.endswith(".mka") and t1.scene_id is None
+    write_clip(Path(t1.file_path), 1.0)
+    t1 = ctx.recording.finish_take(pid, t1.id)
+    assert t1.status == "ok" and not t1.is_selected
+    sess2 = ctx.recording.start_session(pid, "free", "cam", "mic")
+    t2 = ctx.recording.begin_take(pid, sess2, None, "av")
+    assert t2.take_number == 2  # numbered across sessions, never reusing a name
+    write_clip(Path(t2.file_path), 1.0)
+    t2 = ctx.recording.finish_take(pid, t2.id)
+    assert [t.id for t in ctx.recording.list_takes(pid, free=True)] == [t2.id, t1.id]
+    with pytest.raises(ValidationError, match="Assign"):
+        ctx.recording.select_take(pid, t1.id)
+
+    # the script is written afterwards; the takes are assigned to its scenes
+    ctx.scripts.apply_text(pid, SCRIPT)
+    sc = scenes(ctx, pid)
+    a1 = ctx.recording.assign_take(pid, t1.id, sc[0].id)
+    assert a1.is_selected and a1.scene_label == "Scene 1 · Opening" and not a1.script_changed
+    assert ctx.scripts.get_scene(pid, sc[0].id).status == SceneStatus.RECORDED
+    assert [t.id for t in ctx.recording.list_takes(pid, sc[0].id)] == [t1.id]
+    a2 = ctx.recording.assign_take(pid, t2.id, sc[0].id)
+    assert not a2.is_selected  # the first assigned take stays the chosen one
+    # moving the chosen take to another scene promotes the remaining take
+    ctx.recording.assign_take(pid, t1.id, sc[1].id)
+    st = {s.scene_id: s for s in ctx.recording.scene_status(pid)}
+    assert st[sc[0].id].selected_take_id == t2.id and st[sc[1].id].selected_take_id == t1.id
+    # unassigning keeps the file and the take
+    un = ctx.recording.assign_take(pid, t1.id, None)
+    assert un.scene_id is None and not un.is_selected and Path(un.file_path).exists()
+    assert not {s.scene_id: s for s in ctx.recording.scene_status(pid)}[sc[1].id].recorded
+    # scene and continuous takes cannot be re-assigned this way
+    sess3 = ctx.recording.start_session(pid, "scene", "cam", "mic")
+    t3 = ctx.recording.begin_take(pid, sess3, sc[0].id, "av")
+    write_clip(Path(t3.file_path), 1.0)
+    ctx.recording.finish_take(pid, t3.id)
+    with pytest.raises(ValidationError, match="Only free"):
+        ctx.recording.assign_take(pid, t3.id, sc[1].id)

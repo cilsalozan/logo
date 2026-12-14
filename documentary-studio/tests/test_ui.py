@@ -149,16 +149,70 @@ def test_media_page_review_flow(window, ctx, moon, qtbot):
     assert page.scene_id == scene_id
 
 
-def test_settings_media_sources_card(window, ctx):
+def test_settings_media_sources_card(window, ctx, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    errors: list[str] = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda _p, _t, text, *a, **k: errors.append(text))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
     card = window.settings_page.media_card
-    cb, edit, status = card.rows["pexels"]
-    assert "needs a key" in status.text()
-    edit.setText("secret-key")
-    card._save_key("pexels")
-    assert "ready" in status.text() and edit.text() == ""
+    row = card.rows["pexels"]
+    assert "needs a key" in row.status.text()
+    assert not row.btn_save.isEnabled() and "paste the key" in row.btn_save.toolTip()
+    assert not row.btn_remove.isEnabled()
+    # a wrong key is saved but the live test says it was refused
+    row.edit.setText("wrong-key")
+    row.save()
+    qtbot.waitUntil(lambda: "refused" in row.status.text(), timeout=5000)
+    assert errors and "Check that the whole key was copied" in errors[-1]
+    # the right key, pasted with quotes and a copied "Authorization:" prefix, works
+    row.edit.setText('  "Authorization: pexels-key" ')
+    row.edit.returnPressed.emit()
+    qtbot.waitUntil(lambda: "works" in row.status.text(), timeout=5000)
+    assert row.edit.text() == "" and row.btn_remove.isEnabled() and row.btn_test.isEnabled()
+    assert ctx.media.secrets.get(ctx.media._key_name("pexels")) == "pexels-key"
     assert ctx.media.provider_status()[0].has_key
-    cb.setChecked(False)
+    row.cb.setChecked(False)
     assert ctx.settings.settings.media_providers["pexels"] is False
+    assert "switched off" in row.status.text()
+
+
+def test_media_page_sources_hint_and_dialog(qtbot, ctx, moon, monkeypatch):
+    from documentary_studio.ui.pages import media_settings
+    from documentary_studio.ui.pages.media import MediaPage
+
+    pid = ctx.projects.create_project(moon).id
+    state = AppState(ctx)
+    pages: list[str] = []
+    state.request_page.connect(pages.append)
+    page = MediaPage(state)
+    qtbot.addWidget(page)
+    page.show()
+    state.open_project(pid)
+    # no script yet: search is disabled and explains why, with a button to the script page
+    assert not page.btn_find_all.isEnabled() and "write the script first" in page.btn_find_all.toolTip()
+    assert page.hint.isVisible() and "No scenes yet" in page.hint.label.text()
+    page.hint.action_button("Go to Script & Scenes").click()
+    assert pages == ["script"]
+    ctx.scripts.apply_text(pid, "## Opening\nThe Moon landing.\n")
+    page.reload()
+    assert page.btn_find_all.isEnabled() and page.btn_find.isEnabled()
+    assert "Searching: Wikimedia Commons" in page.sources_line.text()
+    assert "Pexels and Pixabay" in page.hint.label.text() and "free API key" in page.hint.label.text()
+
+    def fake_exec(dlg):
+        dlg.card.rows["pexels"].edit.setText("pexels-key")
+        dlg.card.rows["pexels"].save()
+        qtbot.waitUntil(lambda: "works" in dlg.card.rows["pexels"].status.text(), timeout=5000)
+        dlg.card.rows["pixabay"].cb.setChecked(False)
+        return 0
+
+    monkeypatch.setattr(media_settings.MediaSourcesDialog, "exec", fake_exec)
+    page.btn_sources.click()
+    assert page.sources_line.text().startswith("Searching: Pexels, ")
+    assert not page.hint.isVisible()
+    # detail panel: disabled buttons say why
+    assert "select an item in the gallery" in page.detail.btn_approve.toolTip()
 
 
 def _recording_page(qtbot, ctx, moon):
@@ -195,6 +249,56 @@ def test_recording_page_scene_mode(qtbot, ctx, moon):
     assert "Saved take" in page.rec_label.text()
     takes = ctx.recording.list_takes(pid, page.scene_id)
     assert len(takes) == 1 and takes[0].is_selected and takes[0].file_path.endswith(".mkv")
+    assert page.take_list.count() == 1 and "★" in page.take_list.item(0).text()
+    assert "1 of 2" in page.summary.text()
+
+
+def test_recording_page_without_script_explains_and_records_free(qtbot, ctx, moon, monkeypatch):
+    from fakes import FakeCaptureBackend
+    from PySide6.QtWidgets import QInputDialog
+
+    from documentary_studio.ui.pages.recording import RecordingPage
+
+    pid = ctx.projects.create_project(moon).id  # just a name: no script yet
+    ctx.settings.update(record_countdown_s=0)
+    state = AppState(ctx)
+    pages: list[str] = []
+    state.request_page.connect(pages.append)
+    page = RecordingPage(state, backend_factory=FakeCaptureBackend.create)
+    qtbot.addWidget(page)
+    page.resize(1300, 850)
+    page.show()
+    state.open_project(pid)
+    # Record is disabled and says why; the hint offers both ways forward
+    assert not page.btn_record.isEnabled()
+    assert "no script yet" in page.btn_record.toolTip() and "Free recording" in page.btn_record.toolTip()
+    assert page.hint.isVisible() and "No script yet" in page.hint.label.text()
+    page.hint.action_button("Write the script").click()
+    assert pages == ["script"]
+    page.hint.action_button("Record without script").click()
+    assert page.mode.currentData() == "free" and page.btn_record.isEnabled()
+    assert page.btn_assign.isVisibleTo(page) and not page.btn_use.isVisibleTo(page)
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "recording", timeout=3000)
+    assert not page.mode.isEnabled() and "not while recording" in page.mode.toolTip()
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "idle", timeout=10000)
+    takes = ctx.recording.list_takes(pid, free=True)
+    assert len(takes) == 1 and "/Recording/Free/" in takes[0].file_path.replace("\\", "/")
+    assert page.take_list.count() == 1 and "not assigned" in page.take_list.item(0).text()
+    page.take_list.setCurrentRow(0)
+    assert not page.btn_assign.isEnabled() and "no scenes yet" in page.btn_assign.toolTip()
+    # write the script later, then assign the take
+    ctx.scripts.apply_text(pid, "## Opening\nHello.\n\n## Rocket\nThe rocket.\n")
+    page.reload()
+    assert "Assign to scene" in page.hint.label.text()
+    page.take_list.setCurrentRow(0)
+    assert page.btn_assign.isEnabled()
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: ("Scene 2 · Rocket", True))
+    page.assign_take()
+    assert "Scene 2 · Rocket" in page.take_list.item(0).text()
+    page.mode.setCurrentIndex(page.mode.findData("scene"))
+    page.scene_list.setCurrentRow(1)
     assert page.take_list.count() == 1 and "★" in page.take_list.item(0).text()
     assert "1 of 2" in page.summary.text()
 

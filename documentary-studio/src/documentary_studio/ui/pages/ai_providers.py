@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from documentary_studio.ai.manager import PROVIDER_TYPES, ProviderConfigDTO
 from documentary_studio.ui.theme import BAD, OK
-from documentary_studio.ui.widgets.common import Card, muted, primary_button, show_error
+from documentary_studio.ui.widgets.common import Card, muted, primary_button, set_enabled_why, show_error
 from documentary_studio.ui.workers import run_in_background
 
 
@@ -168,7 +168,7 @@ class AIProvidersCard(Card):
     def _sel(self) -> None:
         has = self.selected() is not None
         for b in (self.btn_edit, self.btn_default, self.btn_test, self.btn_remove):
-            b.setEnabled(has)
+            set_enabled_why(b, has, "add a provider with 'Add…' or select one in the list first")
 
     def _save(self, dlg: ProviderDialog) -> None:
         dto, key = dlg.result_dto()

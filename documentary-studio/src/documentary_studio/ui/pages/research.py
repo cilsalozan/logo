@@ -41,7 +41,7 @@ from documentary_studio.research.service import (
 )
 from documentary_studio.ui.pages.base import ProjectPage
 from documentary_studio.ui.theme import BAD, MUTED, OK, WARN
-from documentary_studio.ui.widgets.common import muted, primary_button, show_error
+from documentary_studio.ui.widgets.common import muted, primary_button, set_enabled_why, show_error
 from documentary_studio.ui.widgets.errors import format_validation_error
 from documentary_studio.ui.workers import run_in_background
 
@@ -452,7 +452,7 @@ class ResearchPage(ProjectPage):
     def _source_selected(self) -> None:
         src = self.current_source()
         for b in (self.btn_del_source, self.btn_extract, self.btn_add_text):
-            b.setEnabled(src is not None)
+            set_enabled_why(b, src is not None, "select a source in the list first")
         if src is None:
             self.src_title.setText("Select a source")
             self.src_meta.setText("")
@@ -515,8 +515,8 @@ class ResearchPage(ProjectPage):
     def _fact_selected(self) -> None:
         sel = self.selected_items()
         for b in (self.btn_approve, self.btn_unapprove, self.btn_del_fact):
-            b.setEnabled(bool(sel))
-        self.btn_edit_fact.setEnabled(len(sel) == 1)
+            set_enabled_why(b, bool(sel), "select one or more facts in the table first")
+        set_enabled_why(self.btn_edit_fact, len(sel) == 1, "select exactly one fact to edit")
         if len(sel) == 1 and sel[0].excerpt:
             self.excerpt_label.setText(f"Excerpt: “{sel[0].excerpt[:400]}”")
         else:

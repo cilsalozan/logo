@@ -146,6 +146,10 @@ class SettingsPage(QWidget):
         root.addStretch(1)
         self.load()
 
+    def showEvent(self, event) -> None:  # keys may have been changed from the Media Library
+        super().showEvent(event)
+        self.media_card.refresh()
+
     def load(self) -> None:
         s = self.state.ctx.settings.settings
         self.projects_dir.setText(s.projects_dir or "")

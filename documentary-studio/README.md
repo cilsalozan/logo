@@ -14,7 +14,7 @@ script & scenes → automatic footage discovery → teleprompter recording → a
 | 1 Foundation | ✅ complete |
 | 2 Research & Script | ✅ complete — AI providers (optional), Wikipedia/web/manual sources, fact review, script & scene editor |
 | 3 Media Discovery | ✅ complete — Pexels, Pixabay, Wikimedia Commons, NASA, Internet Archive; ranking, license gate, resumable downloads, local import |
-| 4 Recording Studio | ✅ complete — camera/mic selection, preview, level meter, scene-by-scene and continuous recording, teleprompter (docked or own window, mirror, hotkeys), markers, takes; originals read-only, crash recovery |
+| 4 Recording Studio | ✅ complete — camera/mic selection, preview, level meter, scene-by-scene, continuous and free (no script) recording, teleprompter (docked or own window, mirror, hotkeys), markers, takes; originals read-only, crash recovery |
 | 5–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
 
 The finished product is a normal Windows installer (`DocumentaryStudioSetup.exe`, Milestone 9).

@@ -42,7 +42,7 @@ from documentary_studio.recording.teleprompter import PrompterBlock, paragraphs
 
 log = logging.getLogger(__name__)
 
-Mode = Literal["scene", "continuous"]
+Mode = Literal["scene", "continuous", "free"]  # free = no script needed; assign the take to a scene later
 Kind = Literal["av", "audio_only"]
 MarkerKind = Literal["scene_start", "scene_end", "paragraph", "pause", "resume", "retake_flag"]
 MIN_FREE_BYTES = 2 * 1024**3  # warn below 2 GB free
@@ -71,6 +71,7 @@ class TakeDTO(BaseModel):
     created_at: datetime | None
     script_changed: bool
     markers: list[MarkerDTO]
+    scene_label: str | None = None  # "Scene 2 · Title" for takes attached to a scene
 
 
 class SceneRecordingStatus(BaseModel):
@@ -181,13 +182,17 @@ class RecordingService:
                 )
             return out
 
-    def list_takes(self, project_id: str, scene_id: str | None = None, continuous: bool = False) -> list[TakeDTO]:
-        """Takes of one scene, or (``continuous=True``) all continuous recordings."""
+    def list_takes(
+        self, project_id: str, scene_id: str | None = None, continuous: bool = False, free: bool = False
+    ) -> list[TakeDTO]:
+        """Takes of one scene, or all continuous recordings, or (``free=True``) all free recordings."""
         h = self.projects.open_project(project_id)
         with h.session() as s:
             q = select(Recording).join(RecordingSession)
             if continuous:
                 q = q.where(RecordingSession.mode == "continuous")
+            elif free:
+                q = q.where(RecordingSession.mode == "free")
             elif scene_id is not None:
                 q = q.where(Recording.scene_id == scene_id)
             rows = s.scalars(q.order_by(Recording.created_at.desc())).all()
@@ -214,7 +219,7 @@ class RecordingService:
         resolution: str | None = None,
         fps: float | None = None,
     ) -> str:
-        if mode not in ("scene", "continuous"):
+        if mode not in ("scene", "continuous", "free"):
             raise ValidationError("Unknown recording mode.")
         if not camera_id and not mic_id:
             raise ValidationError("Choose a camera or a microphone first.")
@@ -259,6 +264,19 @@ class RecordingService:
                 folder = h.layout.root / "Recording" / sc.stable_key.capitalize()
                 stem = f"{sc.stable_key}_take{n:02d}_{_now_stamp()}"
                 narration_hash = sc.narration_hash
+            elif sess.mode == "free":
+                n = (
+                    s.scalar(
+                        select(func.max(Recording.take_number))
+                        .join(RecordingSession)
+                        .where(RecordingSession.mode == "free")
+                    )
+                    or 0
+                ) + 1
+                folder = h.layout.root / "Recording" / "Free"
+                stem = f"free_take{n:02d}_{_now_stamp()}"
+                scene_id = None
+                narration_hash = None
             else:
                 n = (
                     s.scalar(select(func.max(Recording.take_number)).where(Recording.session_id == session_id)) or 0
@@ -373,6 +391,8 @@ class RecordingService:
         with h.session() as s:
             rec = self._rec(s, recording_id)
             if rec.scene_id is None:
+                if rec.session.mode == "free":
+                    raise ValidationError("Assign this free recording to a scene first.")
                 raise ValidationError("Continuous recordings are split into scenes automatically.")
             if rec.status == "rejected":
                 raise ValidationError("This take was rejected. Restore it first.")
@@ -421,6 +441,57 @@ class RecordingService:
             s.flush()
             if rec.scene_id:
                 self._update_scene_status(s, rec.scene_id)
+            return self._dto(h.layout, s, rec)
+
+    def assign_take(self, project_id: str, recording_id: str, scene_id: str | None) -> TakeDTO:
+        """Attach a free recording to a scene (or detach it with ``None``). The file itself stays where it is.
+
+        Assigned, it counts as a take of that scene (and becomes the selected one if the scene has none).
+        """
+        h = self.projects.open_project(project_id)
+        with h.session() as s:
+            rec = self._rec(s, recording_id)
+            if rec.session.mode != "free":
+                raise ValidationError("Only free recordings can be assigned to a scene.")
+            if rec.status == "recording":
+                raise ValidationError("Stop the recording first.")
+            old = rec.scene_id
+            if scene_id is not None:
+                sc = s.get(Scene, scene_id)
+                if sc is None or sc.archived:
+                    raise ValidationError("Scene not found.")
+                # what the script said when it was assigned: later edits then show "script changed"
+                rec.narration_hash_at_record = sc.narration_hash
+            else:
+                rec.narration_hash_at_record = None
+            rec.scene_id = scene_id
+            rec.is_selected_take = False
+            s.flush()
+            if (
+                scene_id is not None
+                and rec.status in ("ok", "recovered")
+                and not s.scalar(
+                    select(Recording.id).where(Recording.scene_id == scene_id, Recording.is_selected_take.is_(True))
+                )
+            ):
+                rec.is_selected_take = True
+            if old and old != scene_id:
+                newest = s.scalar(
+                    select(Recording)
+                    .where(
+                        Recording.scene_id == old,
+                        Recording.status.in_(("ok", "recovered")),
+                        Recording.is_selected_take.is_(False),
+                    )
+                    .order_by(Recording.created_at.desc())
+                )
+                if newest is not None and not s.scalar(
+                    select(Recording.id).where(Recording.scene_id == old, Recording.is_selected_take.is_(True))
+                ):
+                    newest.is_selected_take = True
+            s.flush()
+            for sid in {old, scene_id} - {None}:
+                self._update_scene_status(s, sid)
             return self._dto(h.layout, s, rec)
 
     def continuous_segments(self, project_id: str, recording_id: str) -> list[Segment]:
@@ -509,6 +580,7 @@ class RecordingService:
             created_at=r.created_at,
             script_changed=self._script_changed(r, sc),
             markers=[MarkerDTO(id=m.id, t_us=m.t_us, kind=m.kind, scene_id=m.scene_id) for m in r.markers],
+            scene_label=f"Scene {sc.order_index + 1} · {sc.title or '(untitled)'}" if sc is not None else None,
         )
 
     def project_language(self, project_id: str) -> str:

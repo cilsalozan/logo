@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from documentary_studio.projects.schemas import ProjectSummary, ProjectUpdate
 from documentary_studio.ui.pages.new_project_dialog import NewProjectDialog
 from documentary_studio.ui.state import AppState
-from documentary_studio.ui.widgets.common import Card, muted, primary_button, show_error
+from documentary_studio.ui.widgets.common import Card, muted, primary_button, set_enabled_why, show_error
 from documentary_studio.ui.widgets.errors import format_validation_error
 from documentary_studio.ui.widgets.project_form import ProjectForm
 
@@ -142,7 +142,7 @@ class ProjectsPage(QWidget):
     def _update_buttons(self) -> None:
         sel = self.selected()
         for b in (self.btn_open, self.btn_reveal, self.btn_remove):
-            b.setEnabled(sel is not None)
+            set_enabled_why(b, sel is not None, "select a project in the table first")
 
     # ------------------------------------------------------------------ actions
 

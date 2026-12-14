@@ -158,6 +158,7 @@ class MainWindow(QMainWindow):
 
         self.dashboard.request_new_project.connect(self.projects_page.new_project)
         self.dashboard.request_page.connect(self.go_to)
+        state.request_page.connect(self.go_to)
         self.projects_page.request_new_project.connect(self.projects_page.new_project)
         self.settings_page.settings_saved.connect(self.dashboard.check_system)
         state.project_opened.connect(lambda _p: (self._update_topbar(), self.go_to("dashboard")))
