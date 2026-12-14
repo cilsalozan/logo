@@ -195,6 +195,8 @@ class MediaAsset(IdMixin, TimestampMixin, ProjectBase):
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime)
     approval: Mapped[str] = mapped_column(String(16), default=Approval.CANDIDATE)
     license_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    download_error: Mapped[str | None] = mapped_column(Text)  # v3
+    preview_url: Mapped[str | None] = mapped_column(Text)  # v3: streamable preview at the provider
 
     license: Mapped[MediaLicense | None] = relationship()
     scene_links: Mapped[list[SceneMedia]] = relationship(back_populates="asset", cascade="all, delete-orphan")

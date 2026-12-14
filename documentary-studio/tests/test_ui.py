@@ -106,3 +106,56 @@ def test_settings_ai_provider_card(window, ctx):
     ctx.ai.save_config(ProviderConfigDTO(provider_type="ollama", display_name="Local", model="llama3.1"))
     card.refresh()
     assert "Local" in card.list.item(0).text() and "default" in card.list.item(0).text()
+
+
+def test_media_page_review_flow(window, ctx, moon, qtbot):
+    from documentary_studio.ui.pages.media import badge_pixmap
+
+    pid = ctx.projects.create_project(moon).id
+    ctx.scripts.apply_text(
+        pid,
+        "## The Landing\n[keywords: Apollo 11, Moon landing]\n[visuals: Moon surface; lunar module]\n"
+        "In July 1969 the Apollo 11 lunar module landed on the Moon.\n\n## Launch\nThe rocket launched.\n",
+    )
+    ctx.media.set_provider_key("pexels", "pexels-key")
+    window.state.open_project(pid)
+    window.go_to("media")
+    page = window.media_page
+    assert page.scene_list.count() == 2
+    scene_id = page.scene_id
+    page.find_for_scene()
+    qtbot.waitUntil(lambda: page.gallery.count() > 0, timeout=10000)
+    assert "new suggestion" in page.result.text()
+    # select a green item and approve it: the download starts automatically
+    row = next(
+        i
+        for i in range(page.gallery.count())
+        if page.assets[page.gallery.item(i).data(256)].license.risk == "green"
+        and page.assets[page.gallery.item(i).data(256)].kind == "video"
+    )
+    page.gallery.setCurrentRow(row)
+    aid = page.detail.asset.id
+    assert page.detail.btn_approve.isEnabled() and not page.detail.btn_download.isEnabled()
+    page.approve()
+    qtbot.waitUntil(lambda: ctx.media.get_asset(pid, aid).download_status == "done", timeout=15000)
+    qtbot.waitUntil(lambda: aid not in page._downloading, timeout=5000)
+    assert "Downloaded" in page.detail.dl_status.text()
+    assert not badge_pixmap(page.detail.asset).isNull()
+    # drag & drop equivalent: assign to the second scene
+    second = page.scene_list.item(1).data(256)
+    page._assign(aid, second)
+    assert ctx.media.list_assets(pid, second)[0].link_approval == "approved"
+    assert "approved" in page.result.text()
+    assert page.scene_id == scene_id
+
+
+def test_settings_media_sources_card(window, ctx):
+    card = window.settings_page.media_card
+    cb, edit, status = card.rows["pexels"]
+    assert "needs a key" in status.text()
+    edit.setText("secret-key")
+    card._save_key("pexels")
+    assert "ready" in status.text() and edit.text() == ""
+    assert ctx.media.provider_status()[0].has_key
+    cb.setChecked(False)
+    assert ctx.settings.settings.media_providers["pexels"] is False

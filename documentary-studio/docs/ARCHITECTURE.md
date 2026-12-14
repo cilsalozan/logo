@@ -77,7 +77,7 @@ It also has a section on how the media, recording and editing modules work toget
 | C AI Provider Manager | `ai/` |
 | D Research Engine | `research/` |
 | E Script & Scene Generator | `script/` |
-| F Media Discovery | `media/discovery/` |
+| F Media Discovery | `media/providers/`, `media/discovery.py`, `media/service.py` |
 | G Download Manager | `media/download.py` |
 | H Teleprompter | `recording/teleprompter.py` + `ui/pages/recording/` |
 | I Recording Studio | `recording/` |
@@ -113,7 +113,7 @@ documentary-studio/
 │   ├── research/              # SourceProviders (Wikipedia, Wikidata, URL import, web search)
 │   ├── script/                # ScriptService, scene splitter, duration estimator
 │   ├── media/
-│   │   ├── providers/         # pexels, pixabay, wikimedia, nasa, internet_archive, local
+│   │   ├── providers/         # pexels, pixabay, wikimedia, nasa, internet_archive (local import lives in service.py)
 │   │   ├── discovery/         # query builder, ranker, dedupe
 │   │   ├── licenses.py        # license normalization + risk classification
 │   │   ├── download.py        # resumable downloader
@@ -191,8 +191,8 @@ projects 1─┬─* sources ─────────────* research_i
 | `research_items` | id, project_id, source_id, kind (`fact`,`date`,`quote`,`claim`,`figure`), text, event_date, verification (`verified`,`single_source`,`contradicted`,`uncertain`), contradicts_item_id, approved |
 | `scripts` | id, project_id, version, title, status (`draft`,`approved`), full_text, generated_by (`manual`,`template`,provider id), is_current |
 | `scenes` | id, script_id, project_id, **stable_key** (`scene_001`, never reused), order_index, title, narration_text, est_duration_us, visual_description, search_keywords_json, footage_types_json, on_screen_text, graphics_json, presenter_mode (`on_camera`,`voice_over`,`intro_then_vo`,`auto`), chapter_start (bool), source_refs_json, status, narration_hash, approved |
-| `media_licenses` | id, code (`pexels`,`pixabay`,`cc0`,`cc-by-4.0`,`cc-by-sa-4.0`,`pd-us-gov`,`nasa-media`,`unknown`…), name, url, commercial_ok, modifications_ok, attribution_required, share_alike, risk (`green`,`amber`,`red`), notes |
-| `media_assets` | id, project_id, kind (`video`,`image`,`audio`,`graphic`), origin (`provider`,`local`,`generated`), provider, provider_asset_id, original_url, page_url, creator, creator_url, license_id, attribution_text, title, description, tags_json, duration_us, width, height, fps, codec, file_format, local_path, thumbnail_path, preview_path, phash, file_size, sha256, download_status, downloaded_at, approval (`candidate`,`approved`,`rejected`), license_acknowledged (bool) |
+| `media_licenses` | id, code (`pexels`,`pixabay`,`cc0`,`pdm`,`pd`,`pd-usgov`,`cc-by-4.0`,`cc-by-sa-4.0`,`cc-by-nc-…`,`nasa`,`own`,`unknown`…), name, url, commercial_ok, modifications_ok, attribution_required, share_alike, risk (`green`,`amber`,`red`), notes |
+| `media_assets` | id, project_id, kind (`video`,`image`,`audio`,`graphic`), origin (`provider`,`local`,`generated`), provider, provider_asset_id, original_url, page_url, creator, creator_url, license_id, attribution_text, title, description, tags_json, duration_us, width, height, fps, codec, file_format, local_path, thumbnail_path, preview_path, phash, file_size, sha256, download_status, downloaded_at, approval (`candidate`,`approved`,`rejected`), license_acknowledged (bool), download_error, preview_url (v3) |
 | `scene_media` | scene_id, asset_id, relevance, rank, query_used, approval, pinned, in_us?, out_us? (preferred sub-range) |
 | `recording_sessions` | id, project_id, mode (`scene`,`continuous`), camera_id, mic_id, resolution, fps, started_at, ended_at, notes |
 | `recordings` | id, session_id, scene_id? (scene mode), take_number, kind (`av`,`audio_only`), file_path (original, read-only), wav_path?, duration_us, is_selected_take, status (`ok`,`rejected`,`corrupt`), transcript_json (word timings), alignment_json |
@@ -380,8 +380,8 @@ The milestones are the ones in the spec. Each one ends with tests, docs and a re
 
 1. **PyInstaller (one-folder build).** Python, PySide6, Qt's multimedia FFmpeg backend and all dependencies are
    frozen into `DocumentaryStudio\DocumentaryStudio.exe`. The user does not install Python.
-2. **FFmpeg** (gyan.dev build) is bundled in `ffmpeg\bin`. Its licence files are included. The system check
-   already looks there first.
+2. **FFmpeg** (a Windows GPL build from github.com/BtbN/FFmpeg-Builds) is bundled in `_internal\ffmpeg\bin`. Its
+   licence file is included. The system check already looks there first.
 3. **Inno Setup installer** `DocumentaryStudioSetup.exe`:
    - per-user install with no admin rights needed;
    - Start-menu and desktop shortcuts and an uninstaller;
@@ -396,6 +396,16 @@ The milestones are the ones in the spec. Each one ends with tests, docs and a re
    per year. It's optional; this is the user's decision.
 
 Updates: a new installer installs over the old version. Databases migrate automatically, with a backup.
+
+**Test builds (since Milestone 3).** `.github/workflows/documentary-studio-windows.yml` runs on every push that
+changes the app, on a Windows runner:
+1. lint and the full test suite on Windows;
+2. a PyInstaller build from `packaging/documentary_studio.spec`, with FFmpeg bundled;
+3. `DocumentaryStudio.exe --self-check`, which checks imports, FFmpeg, the credential store, a project with a media
+   import, and the whole UI (offscreen) inside a temporary folder;
+4. the unsigned portable folder is uploaded as a run artifact (kept 14 days).
+
+Milestone 9 adds the Inno Setup installer on top of this same build.
 
 ---
 
@@ -495,4 +505,11 @@ Discovery runs **per scene**:
 2. It searches every enabled provider and removes duplicates by URL and perceptual hash.
 3. It ranks results by relevance to the *scene* and the *sentences*.
 
-The `scene_media` link keeps track of **which query or sentence** a candidate matched. The planner uses that to put the "Orion spacecraft" clip under the sentence about Orion. The coverage meter compares the approved footage duration with the visual time the scene needs, so a shortage is visible before editing starts.
+Implemented in Milestone 3: queries come from the keywords, the visual description, keywords extracted from the
+narration and (optionally) English phrases suggested by the default AI provider. The ranking is transparent: text
+relevance, agreement between queries, resolution and clip length, licence risk, and diversity of creators.
+Results below a minimum relevance are dropped, and a scene left with nothing is flagged *needs attention*.
+
+The `scene_media` link keeps track of **which queries** a candidate matched. Matching single narration *sentences*
+to clips is done by the planner in Milestone 5, once the narration timing is known; it uses those queries to put
+the "Orion spacecraft" clip under the sentence about Orion. The coverage meter compares the approved footage duration with the visual time the scene needs, so a shortage is visible before editing starts.

@@ -22,6 +22,14 @@ class FetchError(DocumentaryStudioError):
     pass
 
 
+def _status_message(host: str, code: int) -> str:
+    if code == 401 or code == 403:
+        return f"{host} refused the request (HTTP {code}). Check the API key in Settings."
+    if code == 429:
+        return f"{host} rate limit reached (HTTP 429). Wait a few minutes and try again."
+    return f"{host} returned HTTP {code}."
+
+
 class HttpClient:
     def __init__(self, contact: str | None = None, transport: httpx.BaseTransport | None = None) -> None:
         ua = f"{BASE_UA}; contact: {contact}" if contact else BASE_UA
@@ -37,17 +45,37 @@ class HttpClient:
     def close(self) -> None:
         self._client.close()
 
-    def get_json(self, url: str, params: dict | None = None) -> dict:
+    def get_json(self, url: str, params: dict | None = None, headers: dict | None = None) -> dict:
         try:
-            r = self._client.get(url, params=params)
+            r = self._client.get(url, params=params, headers=headers)
             r.raise_for_status()
             return r.json()
         except httpx.HTTPStatusError as exc:
-            raise FetchError(f"{urlsplit(url).netloc} returned HTTP {exc.response.status_code}.") from exc
+            raise FetchError(_status_message(urlsplit(url).netloc, exc.response.status_code)) from exc
         except httpx.HTTPError as exc:
             raise FetchError(f"Could not reach {urlsplit(url).netloc}: {exc}") from exc
         except ValueError as exc:
             raise FetchError(f"{urlsplit(url).netloc} returned an invalid response.") from exc
+
+    def get_bytes(self, url: str, max_bytes: int = 4 * 1024 * 1024) -> bytes:
+        """Small binary download (thumbnails, manifests). Raises FetchError."""
+        host = urlsplit(url).netloc
+        try:
+            with self._client.stream("GET", url) as r:
+                if r.status_code >= 400:
+                    raise FetchError(_status_message(host, r.status_code))
+                data = bytearray()
+                for chunk in r.iter_bytes():
+                    data.extend(chunk)
+                    if len(data) > max_bytes:
+                        raise FetchError(f"Response from {host} is larger than expected.")
+                return bytes(data)
+        except httpx.HTTPError as exc:
+            raise FetchError(f"Could not reach {host}: {exc}") from exc
+
+    def stream(self, url: str, headers: dict | None = None):
+        """Raw streaming GET for large downloads (caller handles status codes)."""
+        return self._client.stream("GET", url, headers=headers)
 
     def allowed_by_robots(self, url: str) -> bool:
         parts = urlsplit(url)

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from documentary_studio import APP_NAME, __version__
 from documentary_studio.core.logging_setup import set_crash_callback
 from documentary_studio.ui.pages.dashboard import DashboardPage
+from documentary_studio.ui.pages.media import MediaPage
 from documentary_studio.ui.pages.planned import PlannedPage
 from documentary_studio.ui.pages.projects import ProjectsPage
 from documentary_studio.ui.pages.research import ResearchPage
@@ -43,17 +44,6 @@ STAGE_LABELS = {
 
 def _planned_pages() -> dict[str, QWidget]:
     return {
-        "media": PlannedPage(
-            "Media Library",
-            3,
-            "Automatically find, preview and license-check footage for every scene.",
-            [
-                "Pexels, Pixabay, Wikimedia Commons, NASA, Internet Archive (official APIs)",
-                "3–5 ranked alternatives per scene with thumbnails and previews",
-                "License, attribution and risk badges; nothing unlicensed is used silently",
-                "Resumable downloads, local file import, drag-and-drop scene assignment",
-            ],
-        ),
         "recording": PlannedPage(
             "Recording Studio",
             4,
@@ -155,11 +145,13 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(state)
         self.research_page = ResearchPage(state)
         self.script_page = ScriptPage(state)
+        self.media_page = MediaPage(state)
         pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
             "projects": self.projects_page,
             "research": self.research_page,
             "script": self.script_page,
+            "media": self.media_page,
             "settings": self.settings_page,
             **_planned_pages(),
         }
@@ -197,8 +189,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(self._index[key])
         if key == "projects":
             self.projects_page.refresh()
-        elif key in ("research", "script") and self.state.current_project_id:
-            pages = {"research": self.research_page, "script": self.script_page}
+        elif key in ("research", "script", "media") and self.state.current_project_id:
+            pages = {"research": self.research_page, "script": self.script_page, "media": self.media_page}
             pages[key].reload()
 
     def _update_topbar(self) -> None:

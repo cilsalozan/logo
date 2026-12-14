@@ -18,10 +18,12 @@ from documentary_studio.ai.secrets import KeyringSecretStore, SecretStore
 from documentary_studio.config import AppPaths, SettingsStore, default_root
 from documentary_studio.db.engine import make_engine, make_session_factory
 from documentary_studio.db.migrations import APP_MIGRATIONS, migrate
+from documentary_studio.media.service import MediaService
 from documentary_studio.projects.service import ProjectService
 from documentary_studio.research.http import HttpClient
 from documentary_studio.research.service import ResearchService
 from documentary_studio.script.service import ScriptService
+from documentary_studio.system.ffmpeg import find_executable
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ class AppContext:
     ai: AIProviderManager
     research: ResearchService
     scripts: ScriptService
+    media: MediaService
 
     @classmethod
     def create(
@@ -51,18 +54,24 @@ class AppContext:
         migrate(engine, APP_MIGRATIONS, "application")
         sessions = make_session_factory(engine)
         projects = ProjectService(sessions, paths.projects_dir(settings.settings))
-        ai = AIProviderManager(sessions, secrets if secrets is not None else KeyringSecretStore())
-        research = ResearchService(
-            projects, http_factory or (lambda: HttpClient(contact=settings.settings.http_contact))
-        )
+        secret_store = secrets if secrets is not None else KeyringSecretStore()
+        ai = AIProviderManager(sessions, secret_store)
+        make_http = http_factory or (lambda: HttpClient(contact=settings.settings.http_contact))
+        research = ResearchService(projects, make_http)
 
         def wpm_for(lang: str) -> int:
             st = settings.settings
             return st.narration_wpm_tr if lang == "tr" else st.narration_wpm_en
 
         scripts = ScriptService(projects, wpm_for)
+
+        def tools() -> tuple[Path | None, Path | None]:
+            st = settings.settings
+            return find_executable("ffmpeg", st.ffmpeg_path), find_executable("ffprobe", st.ffprobe_path)
+
+        media = MediaService(projects, make_http, secret_store, settings, tools)
         log.info("Application data folder: %s", paths.root)
-        return cls(paths, settings, engine, sessions, projects, ai, research, scripts)
+        return cls(paths, settings, engine, sessions, projects, ai, research, scripts, media)
 
     def set_projects_dir(self, path: Path | None) -> None:
         self.settings.update(projects_dir=str(path) if path else None)

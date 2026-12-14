@@ -1,0 +1,112 @@
+name: Documentary Studio - Windows test build
+
+# Builds an unsigned, portable test build of Documentary Studio for Windows on every push that touches the app.
+# Download it from the run's "Artifacts" section, unzip, and start DocumentaryStudio.exe.
+# (The real installer comes in Milestone 9.)
+
+on:
+  push:
+    paths:
+      - "documentary-studio/**"
+      - ".github/workflows/documentary-studio-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docstudio-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: documentary-studio
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: documentary-studio/pyproject.toml
+
+      - name: Download FFmpeg (BtbN Windows GPL build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $names = gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].name'
+          $name = $names |
+            Where-Object { $_ -match '^ffmpeg-n\d+\.\d+-latest-win64-gpl-\d+\.\d+\.zip$' } |
+            Sort-Object { [version](($_ -replace '^ffmpeg-n(\d+\.\d+).*$', '$1')) } |
+            Select-Object -Last 1
+          if (-not $name) { throw "No Windows FFmpeg release build found" }
+          Write-Host "Using $name"
+          gh release download latest -R BtbN/FFmpeg-Builds -p $name -D $env:RUNNER_TEMP
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $name) -DestinationPath (Join-Path $env:RUNNER_TEMP ff)
+          $src = Get-ChildItem (Join-Path $env:RUNNER_TEMP ff) -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force packaging\ffmpeg\bin | Out-Null
+          Copy-Item "$($src.FullName)\bin\ffmpeg.exe", "$($src.FullName)\bin\ffprobe.exe" packaging\ffmpeg\bin\
+          if (Test-Path "$($src.FullName)\LICENSE.txt") { Copy-Item "$($src.FullName)\LICENSE.txt" packaging\ffmpeg\LICENSE.txt }
+          (Resolve-Path packaging\ffmpeg\bin).Path | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" pyinstaller
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Tests (Windows)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Build with PyInstaller
+        run: pyinstaller packaging/documentary_studio.spec --noconfirm
+
+      - name: Self-check of the built program
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP "selfcheck.json"
+          $p = Start-Process -FilePath dist\DocumentaryStudio\DocumentaryStudio.exe `
+                 -ArgumentList "--self-check", "`"$report`"" -Wait -PassThru
+          Get-Content $report
+          Copy-Item $report dist\selfcheck.json
+          if ($p.ExitCode -ne 0) { throw "Self-check failed with exit code $($p.ExitCode)" }
+
+      - name: Add notes to the build
+        run: |
+          @"
+          Documentary Studio - Windows TEST build ($env:GITHUB_SHA)
+
+          This is an unsigned test build, not an installer. Windows SmartScreen may warn
+          ("Windows protected your PC" -> More info -> Run anyway).
+
+          Start: DocumentaryStudio.exe
+          Your data is stored in Documents\DocumentaryStudio. Deleting this folder's program files never
+          deletes your projects.
+
+          FFmpeg (bundled in _internal\ffmpeg) is a GPL build from https://github.com/BtbN/FFmpeg-Builds;
+          see _internal\ffmpeg\LICENSE.txt.
+          "@ | Out-File -Encoding utf8 dist\DocumentaryStudio\README-TEST-BUILD.txt
+
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: DocumentaryStudio-windows-test-build
+          path: documentary-studio/dist/DocumentaryStudio
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload self-check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selfcheck-report
+          path: documentary-studio/dist/selfcheck.json
+          if-no-files-found: ignore

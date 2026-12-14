@@ -46,11 +46,16 @@ def _project_v2(conn: Connection) -> None:
     _add_columns("sources", [("origin", "VARCHAR(16) NOT NULL DEFAULT 'manual'")])(conn)
 
 
+def _project_v3(conn: Connection) -> None:
+    _add_columns("media_assets", [("download_error", "TEXT"), ("preview_url", "TEXT")])(conn)
+
+
 # Version 1 = initial full schema. Each later version is an additive, idempotent change.
 APP_MIGRATIONS: list[Migration] = [(1, _create_all(AppBase.metadata))]
 PROJECT_MIGRATIONS: list[Migration] = [
     (1, _create_all(ProjectBase.metadata)),
     (2, _project_v2),
+    (3, _project_v3),
 ]
 
 APP_SCHEMA_VERSION = APP_MIGRATIONS[-1][0]

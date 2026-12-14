@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QUrl, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from documentary_studio.projects.schemas import SUPPORTED_LANGUAGES
 from documentary_studio.system.ffmpeg import probe_ffmpeg
 from documentary_studio.ui.pages.ai_providers import AIProvidersCard
+from documentary_studio.ui.pages.media_settings import MediaSourcesCard
 from documentary_studio.ui.state import AppState
 from documentary_studio.ui.widgets.common import Card, muted, primary_button
 from documentary_studio.ui.workers import run_in_background
@@ -48,6 +49,7 @@ class SettingsPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         outer.addWidget(scroll)
         inner = QWidget()
         scroll.setWidget(inner)
@@ -107,6 +109,8 @@ class SettingsPage(QWidget):
 
         self.ai_card = AIProvidersCard(state)
         root.addWidget(self.ai_card)
+        self.media_card = MediaSourcesCard(state)
+        root.addWidget(self.media_card)
 
         defaults = Card("Defaults for new projects")
         dform = QFormLayout()

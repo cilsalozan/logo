@@ -23,7 +23,7 @@ QMainWindow::separator {{ background: #232833; }}
 #PageTitle {{ font-size: 16pt; font-weight: 600; }}
 #Muted, QLabel[muted="true"] {{ color: {MUTED}; }}
 #Card {{ background: #1C2028; border: 1px solid #262B36; border-radius: 10px; }}
-#Card QLabel {{ background: transparent; }}
+#Card QLabel, #Card QCheckBox, #Card QRadioButton {{ background: transparent; }}
 #CardTitle {{ font-size: 11pt; font-weight: 600; }}
 QPushButton {{ background: #262B36; border: 1px solid #323846; border-radius: 6px; padding: 7px 14px; }}
 QPushButton:hover {{ background: #2E3441; }}

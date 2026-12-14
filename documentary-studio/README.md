@@ -4,7 +4,8 @@ A local, AI-assisted Windows desktop application for producing documentary-style
 script & scenes → automatic footage discovery → teleprompter recording → automatic edit → timeline → MP4.
 
 - Architecture & roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Milestone reports: [1 — Foundation](docs/MILESTONE_1.md) · [2 — Research & Script](docs/MILESTONE_2.md)
+- Milestone reports: [1 — Foundation](docs/MILESTONE_1.md) · [2 — Research & Script](docs/MILESTONE_2.md) ·
+  [3 — Media Discovery](docs/MILESTONE_3.md)
 
 ## Status
 
@@ -12,15 +13,22 @@ script & scenes → automatic footage discovery → teleprompter recording → a
 |---|---|
 | 1 Foundation | ✅ complete |
 | 2 Research & Script | ✅ complete — AI providers (optional), Wikipedia/web/manual sources, fact review, script & scene editor |
-| 3–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
+| 3 Media Discovery | ✅ complete — Pexels, Pixabay, Wikimedia Commons, NASA, Internet Archive; ranking, license gate, resumable downloads, local import |
+| 4–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
 
 The finished product is a normal Windows installer (`DocumentaryStudioSetup.exe`, Milestone 9).
-Until then, run it from source as below.
+Until then there are two ways to run it:
+
+- **Test build (no Python needed):** every push builds a portable Windows version with GitHub Actions
+  (*Actions → "Documentary Studio - Windows test build" → latest run → Artifacts*). Unzip it and start
+  `DocumentaryStudio.exe`. It is unsigned, so Windows SmartScreen asks for *More info → Run anyway*.
+  FFmpeg is included.
+- **From source**, as below.
 
 ## Install (Windows 10/11)
 
 1. Install **Python 3.12+** from python.org (tick "Add python.exe to PATH").
-2. Install **FFmpeg** (needed from Milestone 3 on; checked already now):
+2. Install **FFmpeg** (needed for media thumbnails and metadata, later for editing and rendering):
    `winget install Gyan.FFmpeg` — or download a build and set its path in *Settings → FFmpeg*.
 3. In a terminal inside this folder:
 
@@ -30,6 +38,9 @@ py -3.12 -m venv .venv
 pip install -e .[dev]
 documentary-studio          # or: python -m documentary_studio
 ```
+
+For footage search, add your free **Pexels** and **Pixabay** API keys in *Settings → Media sources*
+(Wikimedia Commons, NASA and Internet Archive need no key).
 
 Optional: to let the app use AI, open *Settings → AI providers* and add Claude API, OpenAI or a local
 Ollama model. Without one, everything works manually.
@@ -44,6 +55,12 @@ environment variable). Each project is a self-contained folder that can be moved
 pytest            # Qt tests run offscreen automatically
 ruff check src tests
 ```
+
+Check an installation: `DocumentaryStudio.exe --self-check report.json` (or `python -m documentary_studio
+--self-check`) runs a self-test in a temporary folder and writes a report.
+
+Build the portable folder yourself: `pip install pyinstaller`, put `ffmpeg.exe`/`ffprobe.exe` in
+`packaging/ffmpeg/bin/`, then `pyinstaller packaging/documentary_studio.spec --noconfirm` → `dist/DocumentaryStudio/`.
 
 ## Keyboard shortcuts
 

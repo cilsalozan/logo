@@ -59,8 +59,8 @@ def test_schema_created(factory):
 
 def test_migrate_idempotent_and_refuses_newer(tmp_path):
     engine = make_engine(tmp_path / "p.db")
-    assert migrate(engine, PROJECT_MIGRATIONS, "project") == 2
-    assert migrate(engine, PROJECT_MIGRATIONS, "project") == 2
+    assert migrate(engine, PROJECT_MIGRATIONS, "project") == PROJECT_MIGRATIONS[-1][0]
+    assert migrate(engine, PROJECT_MIGRATIONS, "project") == PROJECT_MIGRATIONS[-1][0]
     with engine.begin() as c:
         c.exec_driver_sql("UPDATE schema_meta SET value='99' WHERE key='schema_version'")
     with pytest.raises(DatabaseVersionError):
@@ -109,15 +109,18 @@ def test_research_item_requires_source(factory):
         s.add(ResearchItem(project_id=p.id, source_id="doesnotexist", text="unsourced claim"))
 
 
-def test_upgrade_v1_database_to_v2(tmp_path):
+def test_upgrade_v1_database_to_current(tmp_path):
     engine = make_engine(tmp_path / "old.db")
     migrate(engine, PROJECT_MIGRATIONS, "project")
     with engine.begin() as c:  # simulate a database created by Milestone 1 (schema v1)
         c.exec_driver_sql("ALTER TABLE scenes DROP COLUMN archived")
         c.exec_driver_sql("ALTER TABLE research_items DROP COLUMN excerpt")
         c.exec_driver_sql("ALTER TABLE sources DROP COLUMN origin")
+        c.exec_driver_sql("ALTER TABLE media_assets DROP COLUMN download_error")
+        c.exec_driver_sql("ALTER TABLE media_assets DROP COLUMN preview_url")
         c.exec_driver_sql("UPDATE schema_meta SET value='1'")
-    assert migrate(engine, PROJECT_MIGRATIONS, "project") == 2
+    assert migrate(engine, PROJECT_MIGRATIONS, "project") == PROJECT_MIGRATIONS[-1][0]
     cols = {c["name"] for c in inspect(engine).get_columns("scenes")}
     assert "archived" in cols
+    assert {"download_error", "preview_url"} <= {c["name"] for c in inspect(engine).get_columns("media_assets")}
     engine.dispose()

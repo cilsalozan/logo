@@ -34,9 +34,16 @@ class FunctionWorker(QRunnable):
         except Exception as exc:
             tb = traceback.format_exc()
             log.error("Background task failed: %s", tb)
-            self.signals.failed.emit(exc, tb)
+            self._emit(self.signals.failed, exc, tb)
         else:
-            self.signals.finished.emit(result)
+            self._emit(self.signals.finished, result)
+
+    @staticmethod
+    def _emit(signal, *args) -> None:
+        try:
+            signal.emit(*args)
+        except RuntimeError:  # the application is shutting down and the receiver is gone
+            log.debug("Background task finished after shutdown; result dropped")
 
 
 _active: set[FunctionWorker] = set()

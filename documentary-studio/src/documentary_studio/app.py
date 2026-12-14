@@ -13,6 +13,15 @@ log = logging.getLogger("documentary_studio")
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = list(argv if argv is not None else sys.argv)
+    if "--self-check" in args:
+        from documentary_studio.selfcheck import run
+
+        i = args.index("--self-check")
+        return run(args[i + 1] if i + 1 < len(args) else None)
+    if "--version" in args:
+        print(f"{APP_NAME} {__version__}")
+        return 0
     paths = AppPaths(default_root())
     paths.ensure()
     log_file = setup_logging(paths.logs_dir)
@@ -25,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     from documentary_studio.ui.state import AppState
     from documentary_studio.ui.theme import STYLESHEET
 
-    app = QApplication(argv if argv is not None else sys.argv)
+    app = QApplication(args)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")

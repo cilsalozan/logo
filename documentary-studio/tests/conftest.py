@@ -61,7 +61,9 @@ def _handler(request):
         return httpx.Response(200, html=HTML_PAGE)
     if "paywall.example" in url:
         return httpx.Response(403)
-    return httpx.Response(404)
+    from media_mocks import media_handler
+
+    return media_handler(request) or httpx.Response(404)
 
 
 def fake_http_factory():

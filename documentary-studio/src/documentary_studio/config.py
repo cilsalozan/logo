@@ -47,6 +47,9 @@ class AppSettings(BaseModel):
     narration_wpm_en: int = 150
     narration_wpm_tr: int = 130
     http_contact: str | None = Field(default=None, description="Optional contact added to the web User-Agent")
+    media_providers: dict[str, bool] = Field(default_factory=dict, description="Provider enabled flags")
+    media_results_per_scene: int = 6
+    media_use_ai_queries: bool = True
     window_geometry: str | None = None  # base64 Qt geometry
     last_project_id: str | None = None
 
