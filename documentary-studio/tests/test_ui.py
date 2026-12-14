@@ -159,3 +159,77 @@ def test_settings_media_sources_card(window, ctx):
     assert ctx.media.provider_status()[0].has_key
     cb.setChecked(False)
     assert ctx.settings.settings.media_providers["pexels"] is False
+
+
+def _recording_page(qtbot, ctx, moon):
+    from fakes import FakeCaptureBackend
+
+    from documentary_studio.ui.pages.recording import RecordingPage
+
+    pid = ctx.projects.create_project(moon).id
+    ctx.scripts.apply_text(
+        pid, "## Opening\nHello and welcome to the Moon.\n\n## Rocket\n[presenter: voice-over]\nThe rocket launched.\n"
+    )
+    ctx.settings.update(record_countdown_s=0)
+    state = AppState(ctx)
+    page = RecordingPage(state, backend_factory=FakeCaptureBackend.create)
+    qtbot.addWidget(page)
+    page.resize(1300, 850)
+    page.show()
+    state.open_project(pid)
+    return pid, page
+
+
+def test_recording_page_scene_mode(qtbot, ctx, moon):
+    pid, page = _recording_page(qtbot, ctx, moon)
+    assert page.backend is not None and page.camera.currentText() == "Test Camera"
+    assert page.fmt.currentData().key == "1920x1080@30"  # spec default preferred over 4K
+    assert page.prompter.blocks and page.scene_list.count() == 2
+    page.scene_list.setCurrentRow(1)
+    assert page.prompter.current == 1  # list and teleprompter stay in sync
+    page.scene_list.setCurrentRow(0)
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "recording" and page.prompter.playing, timeout=3000)
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "idle", timeout=10000)
+    assert "Saved take" in page.rec_label.text()
+    takes = ctx.recording.list_takes(pid, page.scene_id)
+    assert len(takes) == 1 and takes[0].is_selected and takes[0].file_path.endswith(".mkv")
+    assert page.take_list.count() == 1 and "★" in page.take_list.item(0).text()
+    assert "1 of 2" in page.summary.text()
+
+
+def test_recording_page_continuous_markers(qtbot, ctx, moon):
+    pid, page = _recording_page(qtbot, ctx, moon)
+    page.mode.setCurrentIndex(1)
+    assert page.btn_retake.isVisibleTo(page)
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "recording", timeout=3000)
+    qtbot.wait(50)
+    page.mark_retake()
+    page.prompter.next_scene()  # presenter moves to scene 2 → scene_start marker
+    page.toggle_record()
+    qtbot.waitUntil(lambda: page.phase == "idle", timeout=10000)
+    take = ctx.recording.list_takes(pid, continuous=True)[0]
+    kinds = [(m.kind, m.scene_id) for m in take.markers]
+    blocks = page.prompter.blocks
+    assert kinds[0] == ("scene_start", blocks[0].scene_id)
+    assert ("retake_flag", blocks[0].scene_id) in kinds and ("scene_start", blocks[1].scene_id) in kinds
+    assert all(s.recorded for s in ctx.recording.scene_status(pid))
+
+
+def test_teleprompter_controls_and_detach(qtbot, ctx, moon):
+    _pid, page = _recording_page(qtbot, ctx, moon)
+    tp = page.prompter
+    tp.set_wpm(400)
+    tp.play()
+    qtbot.waitUntil(lambda: tp.current == 1 or not tp.playing, timeout=10000)
+    tp.pause()
+    page.font_pt.setValue(50)
+    page.mirror.setChecked(True)
+    assert ctx.settings.settings.prompter_font_pt == 50 and ctx.settings.settings.prompter_mirror
+    page.toggle_detached()
+    assert page.prompter_window is not None and tp.parent() is page.prompter_window
+    page.prompter_window.close()
+    assert page.prompter_window is None and tp.parent() is not None
+    assert not tp.grab().isNull()

@@ -20,6 +20,7 @@ from documentary_studio.db.engine import make_engine, make_session_factory
 from documentary_studio.db.migrations import APP_MIGRATIONS, migrate
 from documentary_studio.media.service import MediaService
 from documentary_studio.projects.service import ProjectService
+from documentary_studio.recording.service import RecordingService
 from documentary_studio.research.http import HttpClient
 from documentary_studio.research.service import ResearchService
 from documentary_studio.script.service import ScriptService
@@ -39,6 +40,7 @@ class AppContext:
     research: ResearchService
     scripts: ScriptService
     media: MediaService
+    recording: RecordingService
 
     @classmethod
     def create(
@@ -70,8 +72,9 @@ class AppContext:
             return find_executable("ffmpeg", st.ffmpeg_path), find_executable("ffprobe", st.ffprobe_path)
 
         media = MediaService(projects, make_http, secret_store, settings, tools)
+        recording = RecordingService(projects, tools)
         log.info("Application data folder: %s", paths.root)
-        return cls(paths, settings, engine, sessions, projects, ai, research, scripts, media)
+        return cls(paths, settings, engine, sessions, projects, ai, research, scripts, media, recording)
 
     def set_projects_dir(self, path: Path | None) -> None:
         self.settings.update(projects_dir=str(path) if path else None)

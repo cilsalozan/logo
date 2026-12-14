@@ -1,0 +1,116 @@
+# Milestone 4 — Recording Studio: report
+
+![Recording Studio while recording](screenshots/8_recording_studio.png)
+
+## Completed functionality
+
+### Devices (`ui/recording/capture.py`)
+- **Camera, camera format and microphone** are chosen from the devices Windows reports. The app remembers the
+  last choice. *Refresh devices* picks up a webcam or microphone plugged in later.
+  - The format list shows each resolution and frame rate the camera offers. The default is 1920×1080 at 30 fps
+    when the camera supports it.
+- **Live camera preview** and a **microphone level meter** (dBFS, green/yellow/red, with peak hold). You can check
+  framing and levels before recording.
+  - The camera opens only while the Recording Studio page is shown and is released when you leave it. It stays
+    open while a recording is running.
+- If Windows blocks the camera, the message points to *Settings → Privacy & security → Camera*.
+- Capture uses Qt Multimedia (Windows Media Foundation). It sits behind a `CaptureBackend` interface, so a
+  different backend (for example FFmpeg DirectShow) can be added later without touching the page.
+- **Microphone-only recording** (voice-over) works when no camera is selected.
+
+### Recording modes
+- **Scene by scene.** Select a scene, press **Record (F9)**, read, press **F9** again.
+  - A countdown runs first (3 s by default).
+  - Every press records a **new take**: `Recording/Scene_001/scene_001_take01_<time>.mkv` (`.mka` for audio only).
+  - Takes are numbered per scene, and an existing file is never overwritten.
+- **Continuous.** One long recording, `Recording/Continuous/session_<time>_part01.mkv`, for the whole script.
+  - When the teleprompter moves to the next scene, a **scene marker** is saved with the time.
+  - **Retake (F8)** saves a *retake* marker: "the last sentence was bad". The automatic editor (Milestone 5) uses
+    these markers to cut the recording into scenes.
+  - **Pause** closes the current part. **Resume** starts the next part file, so nothing is ever appended to a
+    finished file.
+
+### Safety of your recordings (`recording/service.py`)
+- Takes are written as **Matroska**. Unlike MP4, a Matroska file is still readable when recording stops abruptly
+  (power cut, crash).
+- **Before** recording starts, the take is registered in the project database. If the app or PC crashes, the take
+  is found the next time the project is opened, checked with FFprobe, and kept as **recovered**.
+- When a take finishes, FFprobe checks it. A broken file is marked *corrupt* and kept, not deleted.
+- **Original recordings are made read-only** as soon as they are finished. The app never edits, moves or deletes
+  them. *Reject* only changes the take's status; the file stays on disk and can be restored.
+- Free disk space is shown with an estimate of the HD minutes it holds (about 120 MB per minute). Below 2 GB
+  free you get a warning before recording.
+- Closing the app during a recording is refused until you stop it. A paused recording is finished properly on
+  close.
+- Everything stays on your computer. Nothing is uploaded.
+
+### Teleprompter (`ui/recording/teleprompter.py`, `recording/teleprompter.py`)
+- The script is shown scene by scene, with a header such as *SCENE 1 · TITLE · ON CAMERA / VOICE-OVER*.
+- **Speed is in words per minute.** It starts from the project's narration speed, so the teleprompter matches the
+  durations planned in the script.
+  - A reading line at about a third of the height marks where to read. Text below it is dimmed.
+- **Settings:**
+  - font size, text width and **mirror mode** (for a beam-splitter glass);
+  - *Auto-scroll*, which starts scrolling when recording starts.
+
+  All settings are saved.
+- It can be **docked** in the page or opened in its **own window** (*Pop out*) for a second monitor.
+- **Keys** (they also work in the pop-out window):
+
+  | Key | Action |
+  |---|---|
+  | F9 / Ctrl+R | record / stop |
+  | Space | scroll / pause |
+  | ↑ / ↓ | speed ±10 wpm |
+  | Page Down / Page Up | next / previous scene |
+  | Home | back to the start |
+  | F8 | retake marker (continuous mode) |
+  | Ctrl + / Ctrl − | font size |
+  | Esc | stop scrolling |
+
+  The mouse wheel scrolls by hand.
+- The scene list and the teleprompter stay in sync: clicking a scene jumps the teleprompter there, and scrolling
+  into another scene selects it in the list.
+
+### Take management
+- The **Takes** panel lists each scene's takes with their length and time.
+- **Use this take** chooses the take the editor will use. The first good take is chosen automatically.
+- **Reject** a take or **Restore** it. When the chosen take is rejected, the newest remaining good take is chosen.
+- **Play** opens the take in your video player. **Show file** opens its folder.
+- The scene list shows for each scene: not recorded / take selected / covered by a continuous recording, and its
+  estimated length.
+  - If the narration was **edited after recording**, the take is marked *script changed since recording*, so you
+    know to record it again.
+- A scene with a selected take moves to the *Recorded* status in Script & Scenes.
+
+![After a take](screenshots/9_recording_take_saved.png)
+
+## Tests
+**93 passed** (up from 83). Ruff lint and format are clean. The new tests cover:
+- the teleprompter model: words, reading time, paragraphs, finding the scene at a position;
+- take numbering, files never overwritten, originals read-only, automatic selection, reject and restore;
+- the *script changed since recording* flag;
+- continuous recordings: scene markers, retake markers and the segments built from them;
+- crash recovery of a take left as *recording*;
+- aborting an empty take, and refusing to start without any device;
+- offscreen UI tests:
+  - scene mode: 1080p30 default, scene list and teleprompter in sync, a full record and stop that leaves a real
+    file;
+  - continuous mode markers;
+  - teleprompter controls and the pop-out window.
+
+The UI tests use a **fake capture backend** that writes a real one-second Matroska clip with FFmpeg.
+
+## Limitations
+- **No real camera or microphone has been used yet.** This development environment has none, so real capture
+  (Qt Multimedia / Media Foundation) is untested. Your first real recording is the true test. If anything looks
+  wrong, please tell me the camera model and what you saw:
+  - the camera stays black or isn't listed;
+  - there is no sound;
+  - the file doesn't play.
+- The level meter opens the microphone a second time, for metering only. A few USB microphones don't allow two
+  readers at once; then the meter stays flat but recording still works.
+- Splitting a continuous recording uses the scene markers only. Sentence-level alignment with Whisper comes in
+  Milestone 5, as planned.
+- The required check "30 minutes of continuous recording stays in sync" can only be done with a real camera.
+  Please try a long take once. Matroska and the per-part files are there to make it safe.

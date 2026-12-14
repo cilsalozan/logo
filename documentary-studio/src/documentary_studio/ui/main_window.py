@@ -24,6 +24,7 @@ from documentary_studio.ui.pages.dashboard import DashboardPage
 from documentary_studio.ui.pages.media import MediaPage
 from documentary_studio.ui.pages.planned import PlannedPage
 from documentary_studio.ui.pages.projects import ProjectsPage
+from documentary_studio.ui.pages.recording import RecordingPage
 from documentary_studio.ui.pages.research import ResearchPage
 from documentary_studio.ui.pages.script import ScriptPage
 from documentary_studio.ui.pages.settings import SettingsPage
@@ -44,17 +45,6 @@ STAGE_LABELS = {
 
 def _planned_pages() -> dict[str, QWidget]:
     return {
-        "recording": PlannedPage(
-            "Recording Studio",
-            4,
-            "Record presenter video and narration with an integrated teleprompter.",
-            [
-                "Camera/microphone selection, preview, level meter, timer",
-                "Teleprompter: speed, font size, width, mirror mode, scene jumps, hotkeys, near-webcam window",
-                "Scene-by-scene mode and continuous mode with automatic scene markers",
-                "Retakes; original recordings are never overwritten",
-            ],
-        ),
         "timeline": PlannedPage(
             "Timeline Editor",
             6,
@@ -146,12 +136,14 @@ class MainWindow(QMainWindow):
         self.research_page = ResearchPage(state)
         self.script_page = ScriptPage(state)
         self.media_page = MediaPage(state)
+        self.recording_page = RecordingPage(state)
         pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
             "projects": self.projects_page,
             "research": self.research_page,
             "script": self.script_page,
             "media": self.media_page,
+            "recording": self.recording_page,
             "settings": self.settings_page,
             **_planned_pages(),
         }
@@ -189,8 +181,13 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(self._index[key])
         if key == "projects":
             self.projects_page.refresh()
-        elif key in ("research", "script", "media") and self.state.current_project_id:
-            pages = {"research": self.research_page, "script": self.script_page, "media": self.media_page}
+        elif key in ("research", "script", "media", "recording") and self.state.current_project_id:
+            pages = {
+                "research": self.research_page,
+                "script": self.script_page,
+                "media": self.media_page,
+                "recording": self.recording_page,
+            }
             pages[key].reload()
 
     def _update_topbar(self) -> None:
@@ -224,6 +221,15 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(QByteArray.fromBase64(geo.encode()))
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.recording_page.phase not in ("idle", "paused"):
+            QMessageBox.warning(self, APP_NAME, "A recording is in progress. Stop it (F9) before closing the app.")
+            event.ignore()
+            return
+        if self.recording_page.phase == "paused":
+            self.recording_page.stop_recording()
+        self.recording_page._release_devices()
+        if self.recording_page.prompter_window is not None:
+            self.recording_page.prompter_window.close()
         geo = bytes(self.saveGeometry().toBase64()).decode()
         self.state.ctx.settings.update(window_geometry=geo)
         super().closeEvent(event)

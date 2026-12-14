@@ -513,3 +513,25 @@ Results below a minimum relevance are dropped, and a scene left with nothing is 
 The `scene_media` link keeps track of **which queries** a candidate matched. Matching single narration *sentences*
 to clips is done by the planner in Milestone 5, once the narration timing is known; it uses those queries to put
 the "Orion spacecraft" clip under the sentence about Orion. The coverage meter compares the approved footage duration with the visual time the scene needs, so a shortage is visible before editing starts.
+
+### I.6 How recording is implemented (Milestone 4)
+
+- **Files.** Takes are Matroska (`.mkv`, or `.mka` for audio only), because a Matroska file can still be read after
+  a crash, which MP4 can't. File names are reserved before recording and never reused. Scene mode writes
+  `Recording/Scene_NNN/scene_NNN_takeNN_<ts>.mkv`; continuous mode writes
+  `Recording/Continuous/session_<ts>_partNN.mkv`, one new part after every pause.
+- **Crash safety.** The `recordings` row is created with status `recording` *before* capture starts.
+  `RecordingService.recover_interrupted()` runs when a project is first opened in the Recording Studio. It probes
+  each such file and sets it to `recovered` or `corrupt`. A finished take is probed, then `chmod` read-only. The
+  service never deletes a take that has data; rejecting a take is a status change.
+- **Markers.** Continuous recordings get a `scene_start` marker at 0 and whenever the teleprompter enters another
+  scene. `retake_flag` comes from F8. `continuous_segments()` turns the markers into coarse scene ranges. Milestone 5
+  refines them with transcription and alignment.
+- **Selection.** A scene's *selected* take is what the edit planner uses. The first good take is chosen automatically.
+  `narration_hash_at_record` detects scripts edited after recording.
+- **Capture backend.** `CaptureBackend` (Qt signals: started/stopped/failed/level/duration) is implemented by
+  `QtCaptureBackend` (QMediaCaptureSession + QMediaRecorder, H.264/AAC 48 kHz). The level meter reads a separate
+  QAudioSource. Tests inject a fake backend that writes a real clip with FFmpeg.
+- **Teleprompter.** The model (`recording/teleprompter.py`) is Qt-free: blocks, reading time, finding the scene at
+  a position. The view scrolls a QTextDocument at *px per word × wpm*, so the speed setting means the same as the
+  script's duration estimates.

@@ -50,6 +50,15 @@ class AppSettings(BaseModel):
     media_providers: dict[str, bool] = Field(default_factory=dict, description="Provider enabled flags")
     media_results_per_scene: int = 6
     media_use_ai_queries: bool = True
+    prompter_font_pt: int = 34
+    prompter_width_pct: int = 70
+    prompter_mirror: bool = False
+    prompter_wpm: int | None = None  # None = use the project language's narration speed
+    prompter_geometry: str | None = None  # detached teleprompter window (base64 Qt geometry)
+    record_countdown_s: int = 3
+    last_camera_id: str | None = None
+    last_mic_id: str | None = None
+    last_camera_format: str | None = None  # "1920x1080@30"
     window_geometry: str | None = None  # base64 Qt geometry
     last_project_id: str | None = None
 
