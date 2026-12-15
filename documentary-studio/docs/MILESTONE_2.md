@@ -85,3 +85,62 @@
   source.
 - The consistency check is heuristic: it compares years and word overlap. It suggests; it doesn't decide.
 - Still not run on Windows itself (see Milestone 1).
+
+## Update 0.5.1: Research assistant
+
+After the first real use, the Research page was hard to start with:
+- it offered only the manual tools;
+- a refused Wikipedia request showed "Check the API key in Settings", even though Wikipedia needs no key.
+
+![Research assistant](screenshots/18_research_assistant.png)
+
+**Research assistant** (top of the Research page): enter the **topic** and, optionally, a **focus** (questions
+or angles), then choose one of two ways:
+
+1. **Research automatically (free, no key):**
+   - The app searches Wikipedia itself: in the project's language, plus English for other languages. It uses the
+     topic and each part of the focus as a search.
+   - It adds the best new articles (4 by default), and skips lists and disambiguation pages.
+   - It pulls out the facts: with the AI provider if one is set up, otherwise rule-based.
+2. **Claude on claude.ai (no API key, uses your normal subscription):**
+   - **Copy prompt & open Claude** copies a detailed prompt and opens claude.ai. The prompt contains the title,
+     topic, focus, audience, style, length in words, language, and the sources the project already has.
+   - In Claude: paste the prompt, send it, and copy Claude's whole answer.
+   - **Paste Claude's answer…** imports it:
+     - **Sources:** each source page is opened (robots.txt respected) and its text kept in the project.
+     - **Facts:** a fact counts as **confirmed** only if its quoted words are really on that page. Otherwise it
+       is marked *uncertain* (e.g. a paywalled page or an invented quote).
+     - **Narration:** Claude's draft is saved for the next step.
+   - Importing the same answer twice adds nothing twice.
+
+Nothing is approved automatically:
+- **Approve confirmed facts (N)** approves, in one click, the facts whose wording was found in their source.
+  Read them first: "confirmed" means the quoted words are on the source page, not that the sentence is perfect.
+- Single facts can still be approved or rejected in the table.
+
+**Next: write the narration →** writes the narration and opens Script & Scenes. It uses the best way available:
+1. Claude's narration draft from the pasted answer;
+2. otherwise the configured AI provider, from the approved facts;
+3. otherwise a **draft from the approved facts** (no AI). It is built from the facts' own sentences in time order,
+   grouped into chapters, with a short opening and closing to rewrite in your own words. Nothing is added to the
+   facts, and uncertain facts are introduced with "According to some sources".
+
+The current script stays available under *Versions*. Scenes with recordings or media are kept.
+
+**Error messages:**
+- Only services that use a key (Pexels, Pixabay) mention the API key.
+- A refusal from Wikipedia now explains that it needs no key but asks apps to identify themselves (Settings →
+  *Web research contact*).
+- Other websites: "refused automated access… add the source manually".
+
+The Windows build's self-check now also makes a real Wikipedia request, to show whether Wikipedia accepts the
+app's requests from a Windows PC.
+
+Tests: 126 passed. The new tests cover:
+- the answer parser and the prompt;
+- the import with real quote checks (a confirmed quote, an invented quote, a paywalled page, a fact without a
+  source, importing twice);
+- all three narration paths;
+- automatic research;
+- the error messages;
+- the whole flow on the page.

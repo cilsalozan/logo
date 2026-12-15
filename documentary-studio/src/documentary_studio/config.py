@@ -53,6 +53,7 @@ class AppSettings(BaseModel):
     media_use_ai_queries: bool = True
     transcription_model: str = "small"  # faster-whisper model name, downloaded once
     transcription_device: str = "auto"  # auto | cpu | cuda
+    research_focus: dict = Field(default_factory=dict, description="Research focus text per project id")
     edit_params: dict = Field(default_factory=dict, description="Last automatic-edit settings")
     media_filter: MediaFilter = Field(default_factory=MediaFilter, description="Which footage may be suggested")
     prompter_font_pt: int = 34

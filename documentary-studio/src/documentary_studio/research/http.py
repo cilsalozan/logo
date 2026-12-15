@@ -22,9 +22,23 @@ class FetchError(DocumentaryStudioError):
     pass
 
 
+# Services that need a personal API key; a refusal from them usually means the key is wrong.
+KEY_HOSTS = {"api.pexels.com", "pixabay.com"}
+
+
 def _status_message(host: str, code: int) -> str:
-    if code == 401 or code == 403:
+    if (code == 401 or code == 403) and host in KEY_HOSTS:
         return f"{host} refused the request (HTTP {code}). Check the API key in Settings."
+    if code == 403 and host.endswith("wikipedia.org"):
+        return (
+            "Wikipedia refused the request (HTTP 403). Wikipedia needs no API key, but it asks apps to identify "
+            "themselves: enter your e-mail address in Settings → 'Web research contact' and try again."
+        )
+    if code == 401 or code == 403:
+        return (
+            f"{host} refused automated access (HTTP {code}). This is the website's choice, not an API key problem: "
+            "add the source manually and paste the relevant text."
+        )
     if code == 429:
         return f"{host} rate limit reached (HTTP 429). Wait a few minutes and try again."
     return f"{host} returned HTTP {code}."

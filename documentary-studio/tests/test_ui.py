@@ -490,3 +490,56 @@ def test_edit_page_transcribe_generate_and_inspect(qtbot, ctx, moon, tmp_path):
     page.use_version()
     assert ctx.editing.get_timeline(pid).version == 1
     assert Path(take.file_path).exists()
+
+
+def test_research_assistant_flow(qtbot, ctx, moon, monkeypatch):
+    from PySide6.QtGui import QDesktopServices, QGuiApplication
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from documentary_studio.ui.pages import research_assistant as ra
+    from documentary_studio.ui.pages.research import ResearchPage
+
+    shown: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, *a, **k: shown.append(title))
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: shown.append(url.toString()))
+    pid = ctx.projects.create_project(moon).id
+    state = AppState(ctx)
+    pages: list[str] = []
+    state.request_page.connect(pages.append)
+    page = ResearchPage(state)
+    qtbot.addWidget(page)
+    page.resize(1400, 900)
+    page.show()
+    state.open_project(pid)
+    a = page.assistant
+    assert a.topic.text() == moon.topic and a.btn_auto.isEnabled()
+    assert not a.btn_next.isEnabled() and "approve at least one fact" in a.btn_next.toolTip()
+    # 1. automatic research (free)
+    a.focus.setText("the SLS rocket")
+    a.focus.editingFinished.emit()
+    a.research_automatically()
+    qtbot.waitUntil(lambda: "Research finished" in shown, timeout=15000)
+    assert page.sources and page.items and ctx.settings.settings.research_focus[pid] == "the SLS rocket"
+    assert a.btn_approve.isEnabled() and "(" in a.btn_approve.text()
+    # 2. Claude: copy the prompt, paste the answer
+    a.copy_prompt()
+    assert "===SOURCES===" in QGuiApplication.clipboard().text() and ra.CLAUDE_URL in shown
+    from test_research_assistant import ANSWER
+
+    QGuiApplication.clipboard().setText(ANSWER)
+
+    def fake_exec(dlg):
+        assert "===SOURCES===" in dlg.text.toPlainText()  # picked up from the clipboard
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ra.PasteAnswerDialog, "exec", fake_exec)
+    a.paste_answer()
+    qtbot.waitUntil(lambda: "Claude's answer imported" in shown, timeout=15000)
+    assert "narration draft is ready" in a.status.text() and a.btn_next.isEnabled()
+    # 3. approve and move on
+    a.approve()
+    assert any(i.approved for i in page.items)
+    a.next_step()
+    qtbot.waitUntil(lambda: "Narration ready" in shown, timeout=15000)
+    assert pages[-1] == "script"
+    assert [s.title for s in ctx.scripts.get_script(pid).scenes] == ["Going Back", "The Crew"]

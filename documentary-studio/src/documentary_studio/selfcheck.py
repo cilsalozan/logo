@@ -119,6 +119,22 @@ def run(
         finally:
             ctx.shutdown()
 
+    @check("research_online", required=False)
+    def _research_online():
+        # Real request to Wikipedia with the app's own identification (no API key involved).
+        from documentary_studio.research import wikipedia
+        from documentary_studio.research.http import HttpClient
+
+        http = HttpClient()
+        try:
+            found = wikipedia.search(http, "Artemis program", "en", limit=3)
+            art = wikipedia.fetch_article(http, found[0].title, "en") if found else None
+        finally:
+            http.close()
+        if not found or art is None or len(art.text) < 500:
+            raise RuntimeError("Wikipedia returned no usable article")
+        return {"user_agent": http.user_agent, "first_result": found[0].title, "article_chars": len(art.text)}
+
     @check("speech_runtime")
     def _speech_runtime():
         import ctranslate2

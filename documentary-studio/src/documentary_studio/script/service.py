@@ -426,6 +426,64 @@ class ScriptService:
         specs.append(SceneSpec(title="Closing", presenter_mode=PresenterMode.ON_CAMERA))
         return self._merge(project_id, specs, generated_by="outline", allow_empty=True)
 
+    def draft_from_facts(self, project_id: str) -> MergeReport:
+        """No-AI narration draft: the approved facts, in time order, become the narration of chapter scenes.
+
+        Only the facts' own sentences are used (nothing is added), framed by a short opening and closing that you
+        rewrite in your own words. Existing scenes with recordings or media are kept by the merge.
+        """
+        details = self.projects.get_details(project_id)
+        h = self.projects.open_project(project_id)
+        with h.session() as s:
+            facts = s.scalars(select(ResearchItem).where(ResearchItem.approved.is_(True))).all()
+            facts = sorted(facts, key=lambda f: (f.event_date or "9999", f.created_at))
+            facts = [(f.id, f.text.strip(), f.event_date, f.verification) for f in facts]
+        if not facts:
+            raise ValidationError("Approve at least one research fact first: the draft is built from approved facts.")
+        topic = (details.topic or details.title).strip()
+        tr = details.language.startswith("tr")
+        n_chapters = max(1, min(8, details.target_duration_min // 2, -(-len(facts) // 3)))
+        per = -(-len(facts) // n_chapters)
+        specs = [
+            SceneSpec(
+                title="Opening",
+                narration=(f"Bu videoda {topic} konusunu anlatıyoruz." if tr else f"This is the story of {topic}."),
+                presenter_mode=PresenterMode.ON_CAMERA,
+                chapter_start=True,
+            )
+        ]
+        for c in range(n_chapters):
+            group = facts[c * per : (c + 1) * per]
+            if not group:
+                break
+            sentences = []
+            for _fid, text, _d, ver in group:
+                t = text if text.endswith((".", "!", "?")) else text + "."
+                if ver in ("uncertain", "contradicted"):
+                    t = ("Kaynaklara göre, " if tr else "According to some sources, ") + t[0].lower() + t[1:]
+                sentences.append(t)
+            paras = [" ".join(sentences[i : i + 3]) for i in range(0, len(sentences), 3)]
+            years = sorted({d[:4] for _f, _t, d, _v in group if d and d[:4].isdigit()})
+            span = f" ({years[0]}–{years[-1]})" if len(years) > 1 else (f" ({years[0]})" if years else "")
+            specs.append(
+                SceneSpec(
+                    title=f"{'Bölüm' if tr else 'Chapter'} {c + 1}{span}",
+                    narration="\n\n".join(paras),
+                    chapter_start=True,
+                    presenter_mode=PresenterMode.INTRO_THEN_VO if c == 0 else PresenterMode.VOICE_OVER,
+                    fact_refs=[f for f, _t, _d, _v in group],
+                    keywords=extract_keywords(" ".join(t for _f, t, _d, _v in group)),
+                )
+            )
+        specs.append(
+            SceneSpec(
+                title="Closing",
+                narration=("İzlediğiniz için teşekkürler." if tr else "Thank you for watching."),
+                presenter_mode=PresenterMode.ON_CAMERA,
+            )
+        )
+        return self._merge(project_id, specs, generated_by="facts-draft")
+
     def generate_with_ai(self, project_id: str, provider: LLMProvider, extra_instructions: str = "") -> MergeReport:
         """Write the script from approved research facts. The result is merged like a manual text edit,
         so existing scenes with media/recordings are preserved."""

@@ -292,8 +292,13 @@ class ResearchPage(ProjectPage):
         lay = QVBoxLayout(self.content)
         lay.setContentsMargins(0, 0, 0, 0)
 
+        from documentary_studio.ui.pages.research_assistant import ResearchAssistant
+
+        self.assistant = ResearchAssistant(self)
+        lay.addWidget(self.assistant)
         bar = QHBoxLayout()
-        self.btn_wiki = primary_button("Search Wikipedia…")
+        bar.addWidget(QLabel("Or by hand:"))
+        self.btn_wiki = QPushButton("Search Wikipedia…")
         self.btn_url = QPushButton("Import web page…")
         self.btn_manual = QPushButton("Add source manually…")
         self.btn_del_source = QPushButton("Delete source")
@@ -440,6 +445,10 @@ class ResearchPage(ProjectPage):
             f"{len(self.sources)} sources · {len(self.items)} facts · {approved} approved · "
             f"{contradicted} contradicted. Only approved facts are used to write the script."
         )
+        self.assistant.reload()
+
+    def update_actions(self) -> None:
+        self.assistant.update_actions()
 
     def current_source_id(self) -> str | None:
         rows = self.src_table.selectionModel().selectedRows()
