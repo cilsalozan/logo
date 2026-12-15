@@ -17,7 +17,12 @@ import traceback
 from pathlib import Path
 
 
-def run(report_path: str | None = None) -> int:
+def run(
+    report_path: str | None = None,
+    speech_file: str | None = None,
+    speech_text: str | None = None,
+    speech_model: str = "tiny",
+) -> int:
     results: dict[str, dict] = {}
 
     def check(name: str, required: bool = True):
@@ -113,6 +118,55 @@ def run(report_path: str | None = None) -> int:
             return {"scenes": 1, "asset_duration_s": asset.duration_s}
         finally:
             ctx.shutdown()
+
+    @check("speech_runtime")
+    def _speech_runtime():
+        import ctranslate2
+        import faster_whisper
+        from faster_whisper.vad import get_vad_model
+
+        get_vad_model()  # loads the bundled Silero VAD with onnxruntime
+        return {
+            "faster_whisper": faster_whisper.__version__,
+            "ctranslate2": ctranslate2.__version__,
+            "cpu_compute_types": sorted(ctranslate2.get_supported_compute_types("cpu")),
+            "cuda_devices": ctranslate2.get_cuda_device_count(),
+        }
+
+    if speech_file:
+
+        @check("speech_recognition")
+        def _speech():
+            import time
+
+            from documentary_studio.editing.align import align_sentences, scene_sentences
+            from documentary_studio.editing.transcribe import FasterWhisperTranscriber, extract_audio
+            from documentary_studio.system.ffmpeg import find_executable
+
+            models = tmp / "models"
+            tr = FasterWhisperTranscriber(models, speech_model, "auto")
+            wav = extract_audio(find_executable("ffmpeg"), Path(speech_file), tmp / "speech.wav")
+            t0 = time.perf_counter()
+            transcript = tr.transcribe(wav, "en", "")
+            secs = time.perf_counter() - t0
+            out = {
+                "model": speech_model,
+                "device": transcript.device,
+                "audio_s": round(transcript.duration, 1),
+                "seconds": round(secs, 1),
+                "words": len(transcript.words),
+                "text": transcript.text[:400],
+            }
+            if speech_text:
+                timings = align_sentences(transcript.words, scene_sentences("x", speech_text))
+                found = sum(1 for t in timings if t.status != "missing")
+                out["sentences_aligned"] = f"{found}/{len(timings)}"
+                out["timings"] = [(t.start, t.end, t.status) for t in timings]
+                if found < max(1, round(len(timings) * 0.6)):
+                    raise RuntimeError(f"only {found} of {len(timings)} sentences were recognised: {out}")
+            elif not transcript.words:
+                raise RuntimeError("no words recognised")
+            return out
 
     @check("ui")
     def _ui():

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from documentary_studio import APP_NAME, __version__
 from documentary_studio.core.logging_setup import set_crash_callback
 from documentary_studio.ui.pages.dashboard import DashboardPage
+from documentary_studio.ui.pages.edit import EditPage
 from documentary_studio.ui.pages.media import MediaPage
 from documentary_studio.ui.pages.planned import PlannedPage
 from documentary_studio.ui.pages.projects import ProjectsPage
@@ -45,17 +46,6 @@ STAGE_LABELS = {
 
 def _planned_pages() -> dict[str, QWidget]:
     return {
-        "timeline": PlannedPage(
-            "Timeline Editor",
-            6,
-            "Review and refine the automatically generated edit (generated in Milestone 5).",
-            [
-                "Presenter, B-roll, graphics, narration, music, SFX and text tracks",
-                "Trim, split, move, replace, volume, transitions, text overlays",
-                "Preview playback, undo/redo",
-                "Approval before rendering",
-            ],
-        ),
         "render": PlannedPage(
             "Render & Export",
             7,
@@ -76,7 +66,7 @@ NAV = [
     ("script", "Script & Scenes"),
     ("media", "Media Library"),
     ("recording", "Recording Studio"),
-    ("timeline", "Timeline Editor"),
+    ("edit", "Automatic Edit"),
     ("render", "Render & Export"),
     ("settings", "Settings"),
 ]
@@ -137,6 +127,7 @@ class MainWindow(QMainWindow):
         self.script_page = ScriptPage(state)
         self.media_page = MediaPage(state)
         self.recording_page = RecordingPage(state)
+        self.edit_page = EditPage(state)
         pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
             "projects": self.projects_page,
@@ -144,6 +135,7 @@ class MainWindow(QMainWindow):
             "script": self.script_page,
             "media": self.media_page,
             "recording": self.recording_page,
+            "edit": self.edit_page,
             "settings": self.settings_page,
             **_planned_pages(),
         }
@@ -182,12 +174,13 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(self._index[key])
         if key == "projects":
             self.projects_page.refresh()
-        elif key in ("research", "script", "media", "recording") and self.state.current_project_id:
+        elif key in ("research", "script", "media", "recording", "edit") and self.state.current_project_id:
             pages = {
                 "research": self.research_page,
                 "script": self.script_page,
                 "media": self.media_page,
                 "recording": self.recording_page,
+                "edit": self.edit_page,
             }
             pages[key].reload()
 

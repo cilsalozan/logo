@@ -27,7 +27,7 @@ def test_navigation_covers_all_sections(window):
         "Script & Scenes",
         "Media Library",
         "Recording Studio",
-        "Timeline Editor",
+        "Automatic Edit",
         "Render & Export",
         "Settings",
     ]
@@ -410,3 +410,83 @@ def test_teleprompter_mouse_click_and_wheel_speed(qtbot, ctx, moon):
     y = tp._y
     _wheel(tp, -1)  # wheel while paused scrolls by hand, speed unchanged
     assert tp._y > y and tp.wpm == 140
+
+
+def test_edit_page_transcribe_generate_and_inspect(qtbot, ctx, moon, tmp_path):
+    import subprocess
+    from pathlib import Path
+
+    from fakes import FakeTranscriber
+
+    from documentary_studio.ui.pages.edit import EditPage
+
+    pid = ctx.projects.create_project(moon).id
+    ctx.scripts.apply_text(
+        pid,
+        "## Opening\n[presenter: intro then voice-over]\nWelcome to the Moon. The Orion spacecraft flew around it.\n\n"
+        "## Home\n[presenter: voice-over]\nOrion came home on December 11, 2022.\n",
+    )
+    scenes = ctx.scripts.get_script(pid).scenes
+    sess = ctx.recording.start_session(pid, "scene", "cam", "mic")
+    take = ctx.recording.begin_take(pid, sess, scenes[0].id, "av")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=d=8:s=160x90:r=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=8",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            "-shortest",
+            take.file_path,
+        ],
+        check=True,
+    )
+    ctx.recording.finish_take(pid, take.id)
+    fake = FakeTranscriber()
+    fake.spoken[take.id] = "welcome to the moon [pause] the orion spacecraft flew around it"
+    ctx.editing._factory = lambda m, d: fake
+    state = AppState(ctx)
+    page = EditPage(state)
+    qtbot.addWidget(page)
+    page.resize(1400, 860)
+    page.show()
+    state.open_project(pid)
+    assert "0 of 1" in page.tr_status.text() and page.btn_transcribe.isEnabled()
+    assert page.hint.isVisible() and page.versions.count() == 0
+    assert not page.btn_current.isEnabled() and "no version" in page.btn_current.toolTip()
+    page.transcribe(False)
+    qtbot.waitUntil(lambda: not page._transcribing, timeout=15000)
+    assert "1 of 1" in page.tr_status.text() and not page.btn_transcribe.isEnabled()
+    assert "Transcribed 1 recording" in page.progress_text.text()
+    page.policy.setCurrentIndex(page.policy.findData("mixed"))
+    page.generate()
+    qtbot.waitUntil(lambda: page.versions.count() == 1, timeout=15000)
+    tl = page.timeline
+    assert tl is not None and tl.version == 1 and page.view.width() > 100
+    texts = [page.attention.item(i).text() for i in range(page.attention.count())]
+    assert any("Not recorded yet" in t and "Scene 2" in t for t in texts)
+    slate = next(i for i in tl.items if i.ref_type == "slate")
+    page._item_selected(slate)
+    assert "No approved footage" in page.detail.text()
+    pres = next(i for i in tl.items if i.track == "presenter")
+    page._item_selected(pres)
+    assert "Presenter" in page.detail.text() and "nothing is cut on disk" in page.detail.text()
+    assert not page.view.grab().isNull()
+    page.generate()
+    qtbot.waitUntil(lambda: page.versions.count() == 2, timeout=15000)
+    page.versions.setCurrentIndex(1)  # v1
+    assert page.btn_current.isEnabled()
+    page.use_version()
+    assert ctx.editing.get_timeline(pid).version == 1
+    assert Path(take.file_path).exists()

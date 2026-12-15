@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 
 HERE = Path(SPECPATH)
 ROOT = HERE.parent
@@ -24,7 +24,15 @@ licenses = HERE / "ffmpeg" / "LICENSE.txt"
 if licenses.is_file():
     datas.append((str(licenses), "ffmpeg"))
 
-hiddenimports = collect_submodules("keyring.backends") + [
+# Speech recognition (faster-whisper): its CTranslate2 libraries and the bundled voice-activity model.
+hiddenimports_speech = []
+for pkg in ("faster_whisper", "ctranslate2"):
+    d, b, h = collect_all(pkg)
+    datas += d
+    binaries += b
+    hiddenimports_speech += h
+
+hiddenimports = collect_submodules("keyring.backends") + hiddenimports_speech + [
     "PySide6.QtMultimedia",
     "PySide6.QtMultimediaWidgets",
 ]
@@ -38,7 +46,7 @@ excludes = [
     "PySide6.QtGraphs", "PySide6.QtPdf", "PySide6.QtPdfWidgets", "PySide6.QtDesigner", "PySide6.QtBluetooth",
     "PySide6.QtLocation", "PySide6.QtPositioning", "PySide6.QtSensors", "PySide6.QtSerialPort",
     "PySide6.QtRemoteObjects", "PySide6.QtScxml", "PySide6.QtTextToSpeech", "PySide6.QtWebSockets",
-    "tkinter", "matplotlib", "numpy", "IPython", "pytest",
+    "tkinter", "matplotlib", "IPython", "pytest", "pandas",
 ]
 
 a = Analysis(

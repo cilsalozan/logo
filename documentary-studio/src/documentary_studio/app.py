@@ -17,8 +17,19 @@ def main(argv: list[str] | None = None) -> int:
     if "--self-check" in args:
         from documentary_studio.selfcheck import run
 
-        i = args.index("--self-check")
-        return run(args[i + 1] if i + 1 < len(args) else None)
+        def opt(name: str) -> str | None:
+            if name in args and args.index(name) + 1 < len(args):
+                return args[args.index(name) + 1]
+            return None
+
+        report = opt("--self-check")
+        speech = opt("--speech-test")  # WAV/MP3 of a known text, for testing speech recognition end to end
+        return run(
+            report if report and not report.startswith("--") else None,
+            speech_file=speech,
+            speech_text=opt("--speech-text"),
+            speech_model=opt("--speech-model") or "tiny",
+        )
     if "--version" in args:
         print(f"{APP_NAME} {__version__}")
         return 0

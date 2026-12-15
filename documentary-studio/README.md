@@ -5,7 +5,8 @@ script & scenes → automatic footage discovery → teleprompter recording → a
 
 - Architecture & roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Milestone reports: [1 — Foundation](docs/MILESTONE_1.md) · [2 — Research & Script](docs/MILESTONE_2.md) ·
-  [3 — Media Discovery](docs/MILESTONE_3.md) · [4 — Recording Studio](docs/MILESTONE_4.md)
+  [3 — Media Discovery](docs/MILESTONE_3.md) · [4 — Recording Studio](docs/MILESTONE_4.md) ·
+  [5 — Automatic Editing](docs/MILESTONE_5.md)
 
 ## Status
 
@@ -15,7 +16,8 @@ script & scenes → automatic footage discovery → teleprompter recording → a
 | 2 Research & Script | ✅ complete — AI providers (optional), Wikipedia/web/manual sources, fact review, script & scene editor |
 | 3 Media Discovery | ✅ complete — Pexels, Pixabay, Wikimedia Commons, NASA, Internet Archive; ranking, license gate, resumable downloads, local import |
 | 4 Recording Studio | ✅ complete — camera/mic selection, preview, level meter, scene-by-scene, continuous and free (no script) recording, teleprompter (docked or own window, mirror, hotkeys), markers, takes; originals read-only, crash recovery |
-| 5–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
+| 5 Automatic Editing | ✅ complete — local speech recognition (faster-whisper), script alignment with retake removal, deterministic edit planner (mixed / picture-in-picture / presenter-led), footage matched per sentence, NEEDS FOOTAGE slates, date captions, chapter crossfades, versioned timelines |
+| 6–9 | planned (see ARCHITECTURE §F); sections are visible and marked "not available yet" |
 
 The finished product is a normal Windows installer (`DocumentaryStudioSetup.exe`, Milestone 9).
 Until then there are two ways to run it:

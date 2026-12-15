@@ -101,3 +101,41 @@ class FakeCaptureBackend:
                 return self._rec
 
         return _Fake()
+
+
+class FakeTranscriber:
+    """Stand-in for faster-whisper: 'hears' the text registered for a recording, spread evenly over its audio.
+
+    ``spoken[recording_id] = "text"``; words inside ``[pause]`` markers add one second of silence.
+    """
+
+    name = "fake"
+
+    def __init__(self) -> None:
+        self.spoken: dict[str, str] = {}
+        self.calls: list[tuple[str, str | None, str]] = []
+
+    def transcribe(self, audio_wav, language, prompt, progress=None, cancel=None):
+        import wave
+
+        from documentary_studio.editing.transcribe import Transcript, Word
+
+        with wave.open(str(audio_wav), "rb") as w:
+            duration = w.getnframes() / w.getframerate()
+        rid = audio_wav.stem
+        self.calls.append((rid, language, prompt))
+        tokens = self.spoken.get(rid, "").split()
+        n_pauses = tokens.count("[pause]")
+        n_words = max(1, len(tokens) - n_pauses)
+        lead = 0.2
+        step = max(0.05, (duration - lead - 0.2 - n_pauses * 1.0) / n_words)
+        t, words = lead, []
+        for tok in tokens:
+            if tok == "[pause]":
+                t += 1.0
+                continue
+            words.append(Word(text=tok, start=round(t, 3), end=round(t + step * 0.8, 3)))
+            t += step
+        if progress:
+            progress(1.0, "done")
+        return Transcript(language=language or "en", duration=duration, model="fake", device="CPU", words=words)

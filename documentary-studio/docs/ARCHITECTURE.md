@@ -535,3 +535,50 @@ the "Orion spacecraft" clip under the sentence about Orion. The coverage meter c
 - **Teleprompter.** The model (`recording/teleprompter.py`) is Qt-free: blocks, reading time, finding the scene at
   a position. The view scrolls a QTextDocument at *px per word × wpm*, so the speed setting means the same as the
   script's duration estimates.
+
+### I.7 How automatic editing is implemented (Milestone 5)
+
+- **Transcription** (`editing/transcribe.py`): faster-whisper, local. FFmpeg writes a 16 kHz mono WAV *copy* into
+  `Project_Data/cache/audio`, which is deleted after use. Models download once into `<app data>/models/whisper/`.
+  - It uses CUDA (`int8_float16`) when an NVIDIA GPU and its libraries are present, otherwise the CPU (`int8`).
+    A GPU failure at the first inference retries on the CPU.
+  - Proper names from the script are passed as an initial prompt, which helps the spelling.
+  - The VAD filter skips silence.
+  - Results are stored in `recordings.transcript_json`.
+- **Alignment** (`editing/align.py`): the transcript's words are matched to the script's tokens as sequences.
+  - **Retakes:** matching runs on the *reversed* sequences, so the last reading of a repeated sentence wins.
+  - **Long recordings** are split at *anchors* (4-grams unique on both sides, chained by longest increasing
+    subsequence). An hour of speech aligns in well under a second.
+  - **Sentence edges:** misrecognised words at the edges of a sentence are included only if the script has
+    unmatched words there.
+  - **Kept ranges:** `keep_ranges` turns the sentence timings into the parts of the recording the edit keeps. It
+    cuts pauses over 1 s and false starts between sentences. If a sentence was not recognised, everything between
+    its neighbours is kept, so speech is never dropped because of a recognition error.
+- **Planner** (`editing/plan.py`): a pure function over `SceneInput`s (narration timing, approved and
+  downloaded footage, presenter mode). The policies:
+  - **mixed:** intro on camera, then footage;
+  - **pip:** footage, with the presenter in a corner;
+  - **presenter_led:** on camera, with a cutaway only where a clip clearly fits.
+
+  How shots are built:
+  - Shots split at sentence starts, then into pieces between `min_shot_s` and `max_shot_s`. Slivers under 1 s
+    go to the next shot.
+  - A clip is chosen by how well its words match the sentence's words, plus its discovery relevance, minus a
+    penalty for repeats. Never the same clip twice in a row.
+  - A clip that is used again continues where it stopped last time.
+  - Images get a Ken Burns effect.
+
+  Where footage runs out:
+  - In on-camera scenes the presenter is shown (if the option is on).
+  - Otherwise a `NEEDS FOOTAGE` slate is placed and the scene is flagged.
+  - Unapproved or other scenes' footage is never used.
+
+  Captions and transitions: spoken dates become *suggested* captions, and chapters get a 0.5 s crossfade.
+- **Timelines** (`editing/service.py`): every generation writes a new `timelines` version (`is_current`).
+  - The items only reference the sources, with in/out points.
+  - The scene report (timing level, attention, info) is stored in `planner_params_json`.
+  - Narration timing per scene comes from, in this order: (1) the selected take, transcribed and aligned, or
+    else its speech bounds from FFmpeg's silence detection; (2) a continuous recording, aligned, or else cut at
+    the teleprompter marks; (3) an estimate from words per minute.
+- **Testing in CI:** the Windows workflow synthesises speech with Windows' SAPI voice. The *built* program then
+  transcribes it with the `tiny` model and aligns it with the script (`--self-check … --speech-test`).

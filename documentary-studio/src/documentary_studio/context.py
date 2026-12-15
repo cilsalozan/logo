@@ -18,6 +18,8 @@ from documentary_studio.ai.secrets import KeyringSecretStore, SecretStore
 from documentary_studio.config import AppPaths, SettingsStore, default_root
 from documentary_studio.db.engine import make_engine, make_session_factory
 from documentary_studio.db.migrations import APP_MIGRATIONS, migrate
+from documentary_studio.editing.service import EditingService
+from documentary_studio.editing.transcribe import Transcriber
 from documentary_studio.media.service import MediaService
 from documentary_studio.projects.service import ProjectService
 from documentary_studio.recording.service import RecordingService
@@ -41,6 +43,7 @@ class AppContext:
     scripts: ScriptService
     media: MediaService
     recording: RecordingService
+    editing: EditingService
 
     @classmethod
     def create(
@@ -48,6 +51,7 @@ class AppContext:
         root: Path | None = None,
         secrets: SecretStore | None = None,
         http_factory: Callable[[], HttpClient] | None = None,
+        transcriber_factory: Callable[[str, str], Transcriber] | None = None,
     ) -> AppContext:
         paths = AppPaths(root or default_root())
         paths.ensure()
@@ -73,8 +77,9 @@ class AppContext:
 
         media = MediaService(projects, make_http, secret_store, settings, tools)
         recording = RecordingService(projects, tools)
+        editing = EditingService(projects, settings, tools, paths.root / "models" / "whisper", transcriber_factory)
         log.info("Application data folder: %s", paths.root)
-        return cls(paths, settings, engine, sessions, projects, ai, research, scripts, media, recording)
+        return cls(paths, settings, engine, sessions, projects, ai, research, scripts, media, recording, editing)
 
     def set_projects_dir(self, path: Path | None) -> None:
         self.settings.update(projects_dir=str(path) if path else None)

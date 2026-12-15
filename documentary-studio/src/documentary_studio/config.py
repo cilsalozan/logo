@@ -51,6 +51,9 @@ class AppSettings(BaseModel):
     media_providers: dict[str, bool] = Field(default_factory=dict, description="Provider enabled flags")
     media_results_per_scene: int = 6
     media_use_ai_queries: bool = True
+    transcription_model: str = "small"  # faster-whisper model name, downloaded once
+    transcription_device: str = "auto"  # auto | cpu | cuda
+    edit_params: dict = Field(default_factory=dict, description="Last automatic-edit settings")
     media_filter: MediaFilter = Field(default_factory=MediaFilter, description="Which footage may be suggested")
     prompter_font_pt: int = 34
     prompter_width_pct: int = 70

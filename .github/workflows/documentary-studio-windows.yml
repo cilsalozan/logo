@@ -80,6 +80,28 @@ jobs:
           Copy-Item $report dist\selfcheck.json
           if ($p.ExitCode -ne 0) { throw "Self-check failed with exit code $($p.ExitCode)" }
 
+      - name: Speech recognition test with real speech (built program)
+        # Windows' own speech synthesizer reads a short script; the built program downloads the 'tiny'
+        # Whisper model, transcribes the audio and aligns it with the script. Proves the packaged
+        # speech-recognition stack works end to end.
+        run: |
+          $text = "NASA launched the Space Launch System in November. The Orion spacecraft flew around the Moon. After twenty five days, the capsule returned safely to Earth."
+          $wav = Join-Path $env:RUNNER_TEMP "speech.wav"
+          Add-Type -AssemblyName System.Speech
+          $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $voices = $synth.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }
+          Write-Host "Installed voices: $($voices -join ', ')"
+          if (-not $voices) { Write-Host "::warning::No speech synthesizer voice on this runner; speech test skipped."; exit 0 }
+          $synth.SetOutputToWaveFile($wav)
+          $synth.Speak($text)
+          $synth.Dispose()
+          $report = Join-Path $env:RUNNER_TEMP "speechcheck.json"
+          $p = Start-Process -FilePath dist\DocumentaryStudio\DocumentaryStudio.exe `
+                 -ArgumentList "--self-check", "`"$report`"", "--speech-test", "`"$wav`"", "--speech-text", "`"$text`"", "--speech-model", "tiny" -Wait -PassThru
+          Get-Content $report
+          Copy-Item $report dist\speechcheck.json
+          if ($p.ExitCode -ne 0) { throw "Speech self-check failed with exit code $($p.ExitCode)" }
+
       - name: Add notes to the build
         run: |
           @"
@@ -109,7 +131,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: selfcheck-report
-          path: documentary-studio/dist/selfcheck.json
+          path: |
+            documentary-studio/dist/selfcheck.json
+            documentary-studio/dist/speechcheck.json
           if-no-files-found: ignore
 
       - name: Publish rolling test-build pre-release
