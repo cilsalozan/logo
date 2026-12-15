@@ -11,6 +11,7 @@ from PySide6.QtCore import QMimeData, QObject, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -36,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from documentary_studio.media.download import DownloadCancelled
+from documentary_studio.media.filters import QUALITY_STEPS, MediaFilter
 from documentary_studio.media.licenses import known
 from documentary_studio.media.service import (
     LOCAL_LICENSE_CHOICES,
@@ -91,6 +94,8 @@ def report_text(rep: DiscoveryReport) -> str:
         extra.append(f"{rep.duplicates} duplicate(s) removed")
     if rep.below_relevance:
         extra.append(f"{rep.below_relevance} not relevant enough")
+    if rep.filtered_out:
+        extra.append(f"{rep.filtered_out} did not match your footage filter ({rep.filter_text})")
     if extra:
         lines.append("; ".join(extra) + ".")
     lines.append("Searched: " + ", ".join(rep.queries) + (" (AI-assisted)" if rep.used_ai_queries else ""))
@@ -569,6 +574,7 @@ class MediaPage(ProjectPage):
         bar.addWidget(self.btn_credits)
         bar.addWidget(self.btn_sources)
         root.addLayout(bar)
+        root.addLayout(self._build_filter_row())
         self.sources_line = muted("")
         root.addWidget(self.sources_line)
         self.hint = HintBar()
@@ -688,6 +694,17 @@ class MediaPage(ProjectPage):
         except Exception as exc:
             show_error(self, "Could not load media", exc)
             return
+        flt = self.state.ctx.settings.settings.media_filter
+        hidden = 0
+        if flt.active:
+            shown = []
+            for a in items:
+                decided = (a.link_approval if mode != "library" else a.approval) == "approved"
+                if decided or flt.rejects(a.kind, a.width, a.height, a.duration_s, a.license.risk) is None:
+                    shown.append(a)
+                else:
+                    hidden += 1
+            items = shown
         self.assets = {a.id: a for a in items}
         self.gallery.blockSignals(True)
         self.gallery.clear()
@@ -700,7 +717,14 @@ class MediaPage(ProjectPage):
             if a.id == keep:
                 select_row = i
         self.gallery.blockSignals(False)
-        if not items:
+        self.filter_note = (
+            f"{hidden} item(s) hidden by the footage filter ({flt.describe()}). Approved items always stay visible."
+            if hidden
+            else ""
+        )
+        if hidden:
+            self.result.setText(self.filter_note)
+        if not items and not hidden:
             cov = next((c for c in self.coverage if c.scene_id == sid), None)
             if mode == "library":
                 self.result.setText("The library is empty.")
@@ -739,6 +763,95 @@ class MediaPage(ProjectPage):
             self._update_summary()
         self._load_gallery(select_id)
         self.state.project_changed.emit(self.pid)
+
+    # ------------------------------------------------------------------ footage filter
+
+    def _build_filter_row(self) -> QHBoxLayout:
+        f = self.state.ctx.settings.settings.media_filter
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Footage filter:"))
+        self.f_kind = QComboBox()
+        for key, label in (("any", "Videos & images"), ("video", "Videos only"), ("image", "Images only")):
+            self.f_kind.addItem(label, key)
+        self.f_quality = QComboBox()
+        for h, label in QUALITY_STEPS:
+            self.f_quality.addItem(label if h else "Any definition", h)
+        self.f_min = QSpinBox()
+        self.f_min.setRange(0, 600)
+        self.f_min.setSuffix(" s")
+        self.f_min.setSpecialValueText("any")
+        self.f_min.setToolTip("Shortest video clip to suggest (images are not affected).")
+        self.f_max = QSpinBox()
+        self.f_max.setRange(0, 3600)
+        self.f_max.setSuffix(" s")
+        self.f_max.setSpecialValueText("no limit")
+        self.f_max.setToolTip("Longest video clip to suggest (images are not affected).")
+        self.f_green = QCheckBox("Only “OK to use”")
+        self.f_green.setToolTip("Only 'OK to use' licences (green): no attribution or other conditions to check.")
+        self.f_landscape = QCheckBox("Landscape only")
+        self.f_unknown = QCheckBox("Hide unknown size")
+        self.f_unknown.setToolTip("Some sources do not report size or clip length; tick to hide such items.")
+        self.f_reset = QPushButton("Reset")
+        self.f_reset.setToolTip("Show everything again.")
+        self.f_kind.setCurrentIndex(max(0, self.f_kind.findData(f.kind)))
+        self.f_quality.setCurrentIndex(max(0, self.f_quality.findData(f.min_height)))
+        self.f_min.setValue(int(f.min_duration_s))
+        self.f_max.setValue(int(f.max_duration_s))
+        self.f_green.setChecked(f.green_only)
+        self.f_landscape.setChecked(f.landscape_only)
+        self.f_unknown.setChecked(f.exclude_unknown)
+        row.addWidget(self.f_kind)
+        row.addWidget(self.f_quality)
+        row.addWidget(QLabel("Clip length"))
+        row.addWidget(self.f_min)
+        row.addWidget(QLabel("to"))
+        row.addWidget(self.f_max)
+        for w in (self.f_landscape, self.f_green, self.f_unknown):
+            row.addSpacing(6)
+            row.addWidget(w)
+        row.addStretch(1)
+        row.addWidget(self.f_reset)
+        for combo in (self.f_kind, self.f_quality):
+            combo.currentIndexChanged.connect(lambda _i: self._filter_changed())
+        for spin in (self.f_min, self.f_max):
+            spin.valueChanged.connect(lambda _v: self._filter_changed())
+        for cb in (self.f_green, self.f_landscape, self.f_unknown):
+            cb.toggled.connect(lambda _on: self._filter_changed())
+        self.f_reset.clicked.connect(self.reset_filter)
+        self.f_reset.setEnabled(f.active)
+        return row
+
+    def current_filter(self) -> MediaFilter:
+        return MediaFilter(
+            kind=self.f_kind.currentData(),
+            min_height=self.f_quality.currentData(),
+            min_duration_s=self.f_min.value(),
+            max_duration_s=self.f_max.value(),
+            green_only=self.f_green.isChecked(),
+            landscape_only=self.f_landscape.isChecked(),
+            exclude_unknown=self.f_unknown.isChecked(),
+        )
+
+    def _filter_changed(self) -> None:
+        if getattr(self, "_filter_loading", False):
+            return
+        if self.f_max.value() and self.f_max.value() < self.f_min.value():
+            self.f_max.setValue(self.f_min.value())
+            return
+        self.state.ctx.settings.update(media_filter=self.current_filter())
+        self.f_reset.setEnabled(self.current_filter().active)
+        self._load_gallery()
+
+    def reset_filter(self) -> None:
+        self._filter_loading = True
+        for combo in (self.f_kind, self.f_quality):
+            combo.setCurrentIndex(0)
+        self.f_min.setValue(0)
+        self.f_max.setValue(0)
+        for cb in (self.f_green, self.f_landscape, self.f_unknown):
+            cb.setChecked(False)
+        self._filter_loading = False
+        self._filter_changed()
 
     def update_actions(self) -> None:
         """Which search buttons work right now, why not, and what to do about it."""

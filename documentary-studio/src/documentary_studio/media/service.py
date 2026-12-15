@@ -152,6 +152,8 @@ class DiscoveryReport(BaseModel):
     errors: list[str]
     needs_attention: bool
     used_ai_queries: bool = False
+    filtered_out: int = 0  # results that did not match the user's media filter
+    filter_text: str = ""
 
 
 _AI_QUERY_SCHEMA = {
@@ -400,6 +402,9 @@ class MediaService:
             except DocumentaryStudioError as exc:
                 errors.append(f"AI query suggestions unavailable: {exc}")
         plan = build_queries(inp, extra)
+        flt = self.settings.settings.media_filter
+        if flt.kind != "any":
+            plan.kinds = [flt.kind]
         if not plan.queries:
             raise ValidationError("Could not derive any search terms from this scene. Add search keywords.")
         n_keep = max(1, self.settings.settings.media_results_per_scene)
@@ -410,6 +415,11 @@ class MediaService:
             if not providers:
                 raise ValidationError("No media provider is enabled. Enable providers in Settings → Media sources.")
             results = self._search_all(providers, plan, errors, cancel)
+            found_total = len(results)
+            results = [
+                c for c in results if flt.rejects(c.kind, c.width, c.height, c.duration_s, c.license.risk) is None
+            ]
+            filtered_out = found_total - len(results)
             ranked = rank(results, plan, inp.target_duration_s, exclude=set(reviewed))
             relevant = [r for r in ranked.ranked if r.relevance >= MIN_RELEVANCE]
             below = len(ranked.ranked) - len(relevant)
@@ -474,7 +484,7 @@ class MediaService:
             stable_key=stable_key,
             queries=plan.queries,
             providers=[p.display_name for p in providers],
-            found=len(results),
+            found=found_total,
             added=added,
             kept_reviewed=len(reviewed),
             excluded_license=ranked.excluded_red,
@@ -483,6 +493,8 @@ class MediaService:
             errors=errors,
             needs_attention=attention,
             used_ai_queries=used_ai,
+            filtered_out=filtered_out,
+            filter_text=flt.describe() if flt.active else "",
         )
 
     def _search_all(

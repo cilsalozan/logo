@@ -210,9 +210,12 @@ class ScriptPage(ProjectPage):
         self.btn_outline.setToolTip("Build an opening/chapters/closing outline from approved facts, without AI.")
         self.btn_full = QPushButton("Edit full script…")
         self.btn_versions = QPushButton("Versions…")
+        self.btn_thumb = QPushButton("Thumbnail prompt…")
+        self.btn_thumb.setToolTip("Build a ready-to-paste prompt for Gemini / Midjourney to make the video thumbnail.")
         for b in (self.btn_generate, self.btn_outline, self.btn_full, self.btn_versions):
             bar.addWidget(b)
         bar.addStretch(1)
+        bar.addWidget(self.btn_thumb)
         lay.addLayout(bar)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -339,6 +342,7 @@ class ScriptPage(ProjectPage):
         self.btn_outline.clicked.connect(self.outline)
         self.btn_full.clicked.connect(self.edit_full)
         self.btn_versions.clicked.connect(self.versions)
+        self.btn_thumb.clicked.connect(self.thumbnail_prompt)
         self._load_scene(None)
 
     # ---------------------------------------------------------------- loading
@@ -661,6 +665,15 @@ class ScriptPage(ProjectPage):
         rep = self.guarded("Cannot apply script", lambda: self.state.ctx.scripts.apply_text(self.pid, new))
         if rep:
             self._done_merge(rep)
+
+    def thumbnail_prompt(self) -> None:
+        if not self.pid:
+            return
+        from documentary_studio.ui.pages.thumbnail import ThumbnailDialog
+
+        dlg = self.guarded("Could not open the thumbnail prompt", lambda: ThumbnailDialog(self.state, self.pid, self))
+        if dlg is not None:
+            dlg.exec()
 
     def versions(self) -> None:
         dlg = VersionsDialog(self)

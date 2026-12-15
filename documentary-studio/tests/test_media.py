@@ -341,3 +341,34 @@ def test_probe_and_thumbnail(tmp_path):
     assert probe(fp, img).kind == "image"
     assert hamming(dhash(ff, img), dhash(ff, img)) == 0
     assert subprocess.run([str(ff), "-version"], capture_output=True).returncode == 0
+
+
+def test_media_filter_rules():
+    from documentary_studio.media.filters import MediaFilter
+
+    f = MediaFilter(kind="video", min_height=1080, min_duration_s=5, max_duration_s=30, landscape_only=True)
+    assert f.rejects("video", 1920, 1080, 12, "amber") is None
+    assert f.rejects("image", 4000, 3000, None, "green") == "type"
+    assert f.rejects("video", 1280, 720, 12, "green") == "definition"
+    assert f.rejects("video", 1920, 800, 12, "green") is None  # wide 1080p format still counts as 1080p
+    assert f.rejects("video", 1080, 1920, 12, "green") == "orientation"
+    assert f.rejects("video", 1920, 1080, 3, "green") == "length"
+    assert f.rejects("video", 1920, 1080, 45, "green") == "length"
+    assert f.rejects("video", None, None, None, "green") is None  # unknown passes by default
+    assert MediaFilter(exclude_unknown=True).rejects("video", None, None, 5, "green") == "unknown size"
+    assert MediaFilter(green_only=True).rejects("image", 10, 10, None, "amber") == "licence"
+    assert not MediaFilter().active and f.active and "Full HD" in f.describe()
+
+
+def test_discovery_respects_media_filter(ctx, pid):
+    from documentary_studio.media.filters import MediaFilter
+
+    ctx.settings.update(media_filter=MediaFilter(kind="video", min_height=1080, min_duration_s=10))
+    sc = scenes(ctx, pid)[0]
+    rep = ctx.media.discover_for_scene(pid, sc.id)
+    assert rep.filtered_out > 0 and "videos only" in rep.filter_text
+    assets = ctx.media.list_assets(pid, sc.id)
+    assert assets and all(a.kind == "video" for a in assets)
+    for a in assets:
+        assert a.height is None or max(a.width * 9 / 16, a.height) >= 1040
+        assert a.duration_s is None or a.duration_s >= 10

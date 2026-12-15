@@ -141,6 +141,60 @@ Tests: **96 passed**. The new tests cover:
 - the media hint and the key dialog;
 - a wrong key and a pasted `Authorization:` prefix.
 
+## Update 0.4.2, your requests
+
+### Teleprompter
+- **Click anywhere on the text** to start or pause.
+- **Mouse wheel while the text is running changes the speed** (5 wpm per notch). The new speed shows briefly in
+  the corner and is saved. While paused, the wheel scrolls by hand.
+- **Pop out** opens the teleprompter in its own window. You can resize it freely by dragging its edges. It also
+  has **Keep on top**, **Full screen (F11)** and **Dock back**, and remembers its size and position.
+
+![Teleprompter window](screenshots/15_teleprompter_window.png)
+
+### Footage filter (Media Library)
+The filter sets which footage may be suggested and used:
+- type: videos, images or both;
+- **definition**: any, 720p+, 1080p+ or 4K;
+- **clip length** in seconds, from and to;
+- landscape only;
+- only "OK to use" licences;
+- hide items whose size the source didn't report.
+
+The filter works in two places:
+- **When searching:** results that don't match are never suggested, and the search report says how many were
+  left out.
+- **In the gallery:** changing the filter hides non-matching suggestions at once. **Approved items always stay
+  visible.**
+
+The filter is saved and applies to all projects.
+
+![Footage filter](screenshots/13_media_footage_filter.png)
+
+### Thumbnail prompt
+*Script & Scenes → Thumbnail prompt…* builds a ready-to-paste prompt for **Gemini / Imagen**, **Midjourney** or
+any image generator.
+- **What it uses:**
+  - the project title;
+  - the main subject, taken from the first scene's visual description or keywords;
+  - your headline text;
+  - the style you choose (cinematic, bold YouTube, minimal, archival).
+- **Include me** adds instructions for using your photo as a reference image.
+- **Layout rules built into the prompt:** 16:9 1280×720, readable on a phone, the bottom-right corner kept free for
+  the video length, and text spelled exactly.
+- **Content rules built into the prompt:** no logos and no misleading imagery.
+- **AI suggestions (optional):** with an AI provider set up, *Suggest subject & headlines with AI* proposes a
+  subject and 3 headlines, using only your script.
+- Nothing is generated or uploaded by the app. You copy the prompt and paste it into the generator yourself.
+
+![Thumbnail prompt](screenshots/14_thumbnail_prompt.png)
+
+Tests: **105 passed**. The new tests cover:
+- click and wheel speed control, and the pop-out window controls;
+- the filter rules;
+- discovery with a filter, and the gallery filter;
+- the thumbnail prompt variants, AI suggestions and the dialog.
+
 ## Limitations
 - **No real camera or microphone has been used yet.** This development environment has none, so real capture
   (Qt Multimedia / Media Foundation) is untested. Your first real recording is the true test. If anything looks

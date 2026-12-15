@@ -372,8 +372,8 @@ The milestones are the ones in the spec. Each one ends with tests, docs and a re
 | 4 | Recording Studio | Device selection, preview, VU meter, scene-mode and continuous-mode recording, teleprompter (window or docked, mirror mode, hotkeys), markers, retakes, take management | 30 min continuous recording stays in sync; originals are read-only |
 | 5 | Automatic Editing | Whisper transcription + script alignment, EditPlan IR, presenter policies, B-roll fitting, overlays, versioned timeline generation, needs-attention flags | Deterministic plan for a sample project; no unrelated footage gets placed |
 | 6 | Timeline Editor | Track view (QGraphicsView), clip ops, command-based undo/redo, proxy preview playback | All listed ops work and undo |
-| 7 | Subtitles & Rendering | SRT generation/editor/styles, loudness normalisation, ducking, per-scene render + concat, NVENC, progress/ETA/cancel | A 15-min 1080p30 render finishes; output matches the timeline |
-| 8 | MCP | FastMCP server, tool schemas, job queue hand-off, Claude Desktop config instructions, connection test | Claude Desktop can take a project from topic to render-ready |
+| 7 | Subtitles & Rendering | SRT generation/editor/styles, loudness normalisation, ducking, per-scene render + concat, NVENC, progress/ETA/cancel; **publishing package** (title, description with credits and chapters, tags, thumbnail) and optional **YouTube upload on explicit click** (user's own Google OAuth client, uploaded as *private*; never automatic) | A 15-min 1080p30 render finishes; output matches the timeline |
+| 8 | MCP | FastMCP server, tool schemas, job queue hand-off, Claude Desktop config instructions, connection test; **AI-generated clips** (e.g. Higgsfield through Claude Desktop): scene, duration, AI-written or manual prompt → generated clip imported into the Media Library, labelled AI-generated | Claude Desktop can take a project from topic to render-ready |
 | 9 | Testing & Packaging | Integration tests, perf, PyInstaller onedir, installer, user docs | Clean install on a fresh Windows 11 VM |
 
 ### Distribution (Milestone 9)

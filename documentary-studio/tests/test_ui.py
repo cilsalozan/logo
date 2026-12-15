@@ -1,6 +1,8 @@
 """Offscreen UI smoke tests (QT_QPA_PLATFORM=offscreen)."""
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 
 pytest.importorskip("PySide6.QtWidgets")
 
@@ -215,6 +217,34 @@ def test_media_page_sources_hint_and_dialog(qtbot, ctx, moon, monkeypatch):
     assert "select an item in the gallery" in page.detail.btn_approve.toolTip()
 
 
+def test_media_page_footage_filter(qtbot, ctx, moon):
+    from documentary_studio.ui.pages.media import MediaPage
+
+    pid = ctx.projects.create_project(moon).id
+    ctx.scripts.apply_text(pid, "## Return to the Moon\n[keywords: moon, rocket launch]\nThe Moon and the rocket.\n")
+    ctx.media.set_provider_key("pexels", "pexels-key")
+    state = AppState(ctx)
+    page = MediaPage(state)
+    qtbot.addWidget(page)
+    page.show()
+    state.open_project(pid)
+    assert not page.f_reset.isEnabled()
+    page.find_for_scene()
+    qtbot.waitUntil(lambda: not page.is_busy and page.gallery.count() > 0, timeout=15000)
+    total = page.gallery.count()
+    kinds = {a.kind for a in page.assets.values()}
+    assert kinds == {"video", "image"}
+    page.f_kind.setCurrentIndex(page.f_kind.findData("image"))  # instantly hides the videos
+    assert 0 < page.gallery.count() < total and all(a.kind == "image" for a in page.assets.values())
+    assert "hidden by the footage filter (images only)" in page.result.text()
+    assert ctx.settings.settings.media_filter.kind == "image" and page.f_reset.isEnabled()
+    page.f_max.setValue(5)
+    page.f_min.setValue(10)  # max below min is corrected
+    assert page.f_max.value() == 10
+    page.reset_filter()
+    assert page.gallery.count() == total and not ctx.settings.settings.media_filter.active
+
+
 def _recording_page(qtbot, ctx, moon):
     from fakes import FakeCaptureBackend
 
@@ -334,6 +364,49 @@ def test_teleprompter_controls_and_detach(qtbot, ctx, moon):
     assert ctx.settings.settings.prompter_font_pt == 50 and ctx.settings.settings.prompter_mirror
     page.toggle_detached()
     assert page.prompter_window is not None and tp.parent() is page.prompter_window
-    page.prompter_window.close()
+    win = page.prompter_window
+    win.resize(700, 300)  # freely resizable
+    win.on_top.setChecked(True)
+    assert win.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+    win.toggle_full_screen()
+    assert "Exit full screen" in win.btn_full.text()
+    win.toggle_full_screen()
+    win.btn_dock.click()
     assert page.prompter_window is None and tp.parent() is not None
     assert not tp.grab().isNull()
+
+
+def _wheel(widget, notches: int):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+
+    pos = QPointF(widget.width() / 2, widget.height() / 2)
+    ev = QWheelEvent(
+        pos,
+        widget.mapToGlobal(pos),
+        QPoint(),
+        QPoint(0, 120 * notches),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(widget, ev)
+
+
+def test_teleprompter_mouse_click_and_wheel_speed(qtbot, ctx, moon):
+    _pid, page = _recording_page(qtbot, ctx, moon)
+    tp = page.prompter
+    page.wpm.setValue(150)
+    assert not tp.playing
+    qtbot.mouseClick(tp, Qt.MouseButton.LeftButton)  # click anywhere on the text starts
+    assert tp.playing
+    _wheel(tp, 2)  # wheel while running = speed, synced to the spin box and saved
+    assert tp.wpm == 160 and page.wpm.value() == 160 and ctx.settings.settings.prompter_wpm == 160
+    _wheel(tp, -4)
+    assert tp.wpm == 140 and page.wpm.value() == 140
+    qtbot.mouseClick(tp, Qt.MouseButton.LeftButton)  # click again pauses
+    assert not tp.playing
+    y = tp._y
+    _wheel(tp, -1)  # wheel while paused scrolls by hand, speed unchanged
+    assert tp._y > y and tp.wpm == 140

@@ -31,6 +31,7 @@ class TeleprompterView(QWidget):
     scene_changed = Signal(int)  # index into blocks
     playing_changed = Signal(bool)
     finished = Signal()  # reached the end of the script
+    wpm_changed = Signal(int)  # speed changed from the view itself (mouse wheel while scrolling)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -57,6 +58,15 @@ class TeleprompterView(QWidget):
         self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
         self._clock = QElapsedTimer()
+        self._osd_text = ""  # short on-screen note, e.g. the new speed
+        self._osd_timer = QTimer(self)
+        self._osd_timer.setSingleShot(True)
+        self._osd_timer.setInterval(1200)
+        self._osd_timer.timeout.connect(self._clear_osd)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(
+            "Left click: start / pause\nMouse wheel while scrolling: speed\nMouse wheel while paused: scroll by hand"
+        )
 
     # ---------------------------------------------------------------- content
 
@@ -131,6 +141,23 @@ class TeleprompterView(QWidget):
 
     def set_wpm(self, wpm: int) -> None:
         self.wpm = max(40, min(400, wpm))
+
+    def change_wpm(self, delta: int) -> None:
+        """Speed change made on the prompter itself; shown briefly on screen and reported via ``wpm_changed``."""
+        new = max(40, min(400, self.wpm + delta))
+        if new != self.wpm:
+            self.wpm = new
+            self.wpm_changed.emit(new)
+        self.show_osd(f"{self.wpm} wpm")
+
+    def show_osd(self, text: str) -> None:
+        self._osd_text = text
+        self._osd_timer.start()
+        self.update()
+
+    def _clear_osd(self) -> None:
+        self._osd_text = ""
+        self.update()
 
     def _keep_position(self, change, rebuild: bool) -> None:
         idx = self._current
@@ -230,7 +257,25 @@ class TeleprompterView(QWidget):
         super().resizeEvent(e)
 
     def wheelEvent(self, e) -> None:
-        self.scroll_by(-e.angleDelta().y() / 120 * self.font_pt * 1.6)
+        notches = e.angleDelta().y() / 120
+        if self._playing:
+            # while the text runs, the wheel is the speed control: up = faster, 5 wpm per notch
+            self._wheel_acc = getattr(self, "_wheel_acc", 0.0) + notches * 5
+            step = int(self._wheel_acc)
+            if step:
+                self._wheel_acc -= step
+                self.change_wpm(step)
+        else:
+            self.scroll_by(-notches * self.font_pt * 1.6)
+        e.accept()
+
+    def mousePressEvent(self, e) -> None:
+        if e.button() == Qt.MouseButton.LeftButton and self.blocks:
+            self.toggle()
+            self.show_osd("▶ scrolling" if self._playing else "❚❚ paused")
+            e.accept()
+            return
+        super().mousePressEvent(e)
 
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
@@ -271,5 +316,21 @@ class TeleprompterView(QWidget):
             f = p.font()
             f.setPointSize(9)
             p.setFont(f)
-            p.drawText(QRectF(0, h - 24, w - 10, 20), Qt.AlignmentFlag.AlignRight, "paused · Space to scroll")
+            p.drawText(
+                QRectF(0, h - 24, w - 10, 20),
+                Qt.AlignmentFlag.AlignRight,
+                "paused · click or Space to start · wheel while running = speed",
+            )
+        if self._osd_text:
+            p.resetTransform()
+            f = p.font()
+            f.setPointSize(16)
+            f.setBold(True)
+            p.setFont(f)
+            box = QRectF(w - 200, 12, 186, 40)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 20, 20, 210))
+            p.drawRoundedRect(box, 8, 8)
+            p.setPen(ACCENT)
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, self._osd_text)
         p.end()

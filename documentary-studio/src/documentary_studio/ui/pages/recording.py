@@ -53,16 +53,51 @@ def fmt_s(sec: float | None) -> str:
 
 
 class TeleprompterWindow(QWidget):
-    """Separate window for the teleprompter, e.g. placed directly under the webcam."""
+    """Separate, freely resizable window for the teleprompter, e.g. placed directly under the webcam."""
 
     def __init__(self, on_close: Callable[[], None]) -> None:
         super().__init__(None, Qt.WindowType.Window)
         self.setWindowTitle("Teleprompter — Documentary Studio")
+        self.setMinimumSize(360, 220)
         self.resize(900, 420)
-        self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(0, 0, 0, 0)
         self._on_close = on_close
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        bar = QWidget()
+        bar.setObjectName("PrompterBar")
+        bar.setStyleSheet("#PrompterBar{background:#15181E;}")
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(8, 4, 8, 4)
         self.on_top = QCheckBox("Keep on top")
+        self.on_top.setToolTip("Keep this window above other windows (e.g. above the recording preview).")
+        self.on_top.toggled.connect(self._set_on_top)
+        self.btn_full = QPushButton("Full screen  (F11)")
+        self.btn_full.clicked.connect(self.toggle_full_screen)
+        self.btn_dock = QPushButton("Dock back")
+        self.btn_dock.clicked.connect(self.close)
+        bl.addWidget(muted("Drag the window edges to resize · click the text to start/pause", wrap=False))
+        bl.addStretch(1)
+        for w in (self.on_top, self.btn_full, self.btn_dock):
+            bl.addWidget(w)
+        outer.addWidget(bar)
+        self.bar = bar
+        self.lay = QVBoxLayout()
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        outer.addLayout(self.lay, 1)
+        QShortcut(QKeySequence("F11"), self, activated=self.toggle_full_screen)
+
+    def _set_on_top(self, on: bool) -> None:
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)
+        self.show()  # changing window flags hides the window
+
+    def toggle_full_screen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+            self.btn_full.setText("Full screen  (F11)")
+        else:
+            self.showFullScreen()
+            self.btn_full.setText("Exit full screen  (F11)")
 
     def closeEvent(self, e) -> None:
         self._on_close()
@@ -201,7 +236,10 @@ class RecordingPage(ProjectPage):
         self.auto_scroll.setToolTip("Start scrolling when the recording starts.")
         self.auto_scroll.setChecked(True)
         self.btn_detach = QPushButton("Pop out")
-        self.btn_detach.setToolTip("Open the teleprompter in its own window, e.g. right under the webcam.")
+        self.btn_detach.setToolTip(
+            "Open the teleprompter in its own window: resize it freely, keep it on top, or make it full screen "
+            "(e.g. on a second monitor or right under the webcam)."
+        )
         self.wpm.setFixedWidth(100)
         self.font_pt.setFixedWidth(76)
         self.width_pct.setFixedWidth(104)
@@ -276,6 +314,7 @@ class RecordingPage(ProjectPage):
         self.scene_list.currentRowChanged.connect(self._scene_selected)
         self.prompter.scene_changed.connect(self._prompter_scene)
         self.prompter.playing_changed.connect(lambda on: self.btn_scroll.setText("❚❚ Pause" if on else "▶ Scroll"))
+        self.prompter.wpm_changed.connect(self.wpm.setValue)  # wheel on the prompter → spin box (and saved)
         self.btn_scroll.clicked.connect(self.prompter.toggle)
         self.wpm.valueChanged.connect(self._wpm_changed)
         self.font_pt.valueChanged.connect(self._font_changed)

@@ -19,6 +19,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from documentary_studio.core.fileutil import atomic_write_json
+from documentary_studio.media.filters import MediaFilter
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ class AppSettings(BaseModel):
     media_providers: dict[str, bool] = Field(default_factory=dict, description="Provider enabled flags")
     media_results_per_scene: int = 6
     media_use_ai_queries: bool = True
+    media_filter: MediaFilter = Field(default_factory=MediaFilter, description="Which footage may be suggested")
     prompter_font_pt: int = 34
     prompter_width_pct: int = 70
     prompter_mirror: bool = False
