@@ -28,7 +28,19 @@ Until then there are two ways to run it:
   Unzip it and start
   `DocumentaryStudio.exe`. It is unsigned, so Windows SmartScreen asks for *More info → Run anyway*.
   FFmpeg is included.
-- **From source**, as below.
+- **From source, with one-click updates (fastest for testing):** set up once, then double-click
+  `run_windows.bat`. It fetches the newest version from GitHub (`git pull`), updates the components and starts
+  the app, in seconds instead of a 300 MB download:
+
+  ```powershell
+  winget install Git.Git Python.Python.3.12 Gyan.FFmpeg     # once; then open a new terminal
+  git clone -b claude/laughing-knuth-vr9c4n https://github.com/cilsalozan/logo.git
+  cd logo\documentary-studio
+  .\run_windows.bat                                        # first run takes a few minutes
+  ```
+
+  Afterwards just double-click `logo\documentary-studio\run_windows.bat`. Your projects and settings live in
+  `Documents\DocumentaryStudio`, separate from the program, so updating never touches them.
 
 ## Install (Windows 10/11)
 
