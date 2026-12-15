@@ -133,14 +133,21 @@ The current script stays available under *Versions*. Scenes with recordings or m
   *Web research contact*).
 - Other websites: "refused automated access… add the source manually".
 
-The Windows build's self-check now also makes a real Wikipedia request, to show whether Wikipedia accepts the
-app's requests from a Windows PC.
+The Windows build's self-check now also makes a real Wikipedia request. It showed that **Wikipedia refuses
+requests without a contact address (HTTP 403)**; that, not an API key, was why the Wikipedia search failed.
+Since 0.5.2:
+- **Asking once:** the first time Wikipedia refuses, the app asks once for an e-mail address, saves it in
+  Settings → *Web research contact* and retries. The address is sent only to Wikipedia and to websites you import
+  pages from.
+- **Identification format:** the app's identification follows Wikimedia's User-Agent policy:
+  `DocumentaryStudio/version (contact; …) httpx/version`.
 
-Tests: 126 passed. The new tests cover:
+Tests: 127 passed. The new tests cover:
 - the answer parser and the prompt;
 - the import with real quote checks (a confirmed quote, an invented quote, a paywalled page, a fact without a
   source, importing twice);
 - all three narration paths;
 - automatic research;
 - the error messages;
-- the whole flow on the page.
+- the whole flow on the page;
+- a Wikipedia refusal: the app asks for the contact once and retries.

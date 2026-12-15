@@ -543,3 +543,42 @@ def test_research_assistant_flow(qtbot, ctx, moon, monkeypatch):
     qtbot.waitUntil(lambda: "Narration ready" in shown, timeout=15000)
     assert pages[-1] == "script"
     assert [s.title for s in ctx.scripts.get_script(pid).scenes] == ["Going Back", "The Crew"]
+
+
+def test_wikipedia_refusal_asks_for_contact_and_retries(qtbot, ctx, moon, monkeypatch):
+    import httpx
+    from conftest import _handler
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    from documentary_studio.research.http import HttpClient
+    from documentary_studio.ui.pages.research import ResearchPage
+
+    def strict(request):  # like Wikipedia: no contact in the User-Agent → 403
+        if "wikipedia.org" in str(request.url) and "@" not in request.headers.get("user-agent", ""):
+            return httpx.Response(403)
+        return _handler(request)
+
+    ctx.research._http_factory = lambda: HttpClient(
+        contact=ctx.settings.settings.http_contact, transport=httpx.MockTransport(strict)
+    )
+    shown: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _p, title, *a, **k: shown.append(title))
+    monkeypatch.setattr(QMessageBox, "critical", lambda _p, title, *a, **k: shown.append("ERROR " + title))
+    asked: list[str] = []
+
+    def get_text(_parent, title, label, *a, **k):
+        asked.append(label)
+        return "me@example.com", True
+
+    monkeypatch.setattr(QInputDialog, "getText", get_text)
+    pid = ctx.projects.create_project(moon).id
+    state = AppState(ctx)
+    page = ResearchPage(state)
+    qtbot.addWidget(page)
+    page.show()
+    state.open_project(pid)
+    page.assistant.research_automatically()
+    qtbot.waitUntil(lambda: "Research finished" in shown, timeout=15000)
+    assert len(asked) == 1 and "no API key" in asked[0]
+    assert ctx.settings.settings.http_contact == "me@example.com" and page.sources
+    assert not any(s.startswith("ERROR") for s in shown)

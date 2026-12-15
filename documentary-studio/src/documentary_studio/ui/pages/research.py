@@ -114,8 +114,13 @@ class WikipediaDialog(QDialog):
             self.info.setText(f"{len(results)} result(s)." if results else "No results.")
 
         def fail(exc, _tb):
+            from documentary_studio.research.http import is_wikipedia_refusal
+
             self.btn_search.setEnabled(True)
             self.info.setText("")
+            if is_wikipedia_refusal(exc) and self.page.ask_contact():
+                self.search()
+                return
             show_error(self, "Wikipedia search failed", exc)
 
         research = self.page.state.ctx.research
@@ -449,6 +454,46 @@ class ResearchPage(ProjectPage):
 
     def update_actions(self) -> None:
         self.assistant.update_actions()
+
+    def ask_contact(self) -> bool:
+        """Wikipedia refused us: ask once for a contact address (Wikimedia's rule for apps), save it, retry."""
+        from PySide6.QtWidgets import QLineEdit
+
+        text, ok = QInputDialog.getText(
+            self,
+            "Wikipedia asks who is calling",
+            "Wikipedia needs no API key, but it only answers apps that give a contact address.\n"
+            "Enter your e-mail address. It is saved in Settings → Web research contact and sent only to\n"
+            "Wikipedia and to websites you import pages from, never anywhere else.",
+            QLineEdit.EchoMode.Normal,
+            self.state.ctx.settings.settings.http_contact or "",
+        )
+        text = text.strip()
+        if not ok or ("@" not in text and not text.startswith("http")):
+            return False
+        self.state.ctx.settings.update(http_contact=text)
+        return True
+
+    def run_web_task(self, text: str, fn, on_done, error_title: str, retry) -> None:
+        """Like run_task, but a Wikipedia refusal asks for the contact address and retries once."""
+        from documentary_studio.research.http import is_wikipedia_refusal
+
+        self.set_busy(text)
+
+        def done(result):
+            self.set_busy(None)
+            on_done(result)
+
+        def fail(exc, _tb):
+            self.set_busy(None)
+            if is_wikipedia_refusal(exc) and not getattr(self, "_asked_contact", False):
+                self._asked_contact = True
+                if self.ask_contact():
+                    retry()
+                    return
+            show_error(self, error_title, exc)
+
+        run_in_background(fn, done, fail, owner=self)
 
     def current_source_id(self) -> str | None:
         rows = self.src_table.selectionModel().selectedRows()

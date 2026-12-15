@@ -15,7 +15,17 @@ from documentary_studio.core.errors import DocumentaryStudioError
 log = logging.getLogger(__name__)
 
 MAX_BYTES = 8 * 1024 * 1024
-BASE_UA = f"DocumentaryStudio/{__version__} (local documentary research tool)"
+BASE_UA = f"DocumentaryStudio/{__version__}"
+
+
+def user_agent(contact: str | None) -> str:
+    """Wikimedia's User-Agent policy: ``name/version (contact) library/version``; contact = e-mail or URL."""
+    who = f"{contact}; " if contact else ""
+    return f"{BASE_UA} ({who}local documentary research tool) httpx/{httpx.__version__}"
+
+
+def is_wikipedia_refusal(exc: BaseException) -> bool:
+    return "Wikipedia refused the request" in str(exc)
 
 
 class FetchError(DocumentaryStudioError):
@@ -46,7 +56,7 @@ def _status_message(host: str, code: int) -> str:
 
 class HttpClient:
     def __init__(self, contact: str | None = None, transport: httpx.BaseTransport | None = None) -> None:
-        ua = f"{BASE_UA}; contact: {contact}" if contact else BASE_UA
+        ua = user_agent(contact)
         self.user_agent = ua
         self._client = httpx.Client(
             headers={"User-Agent": ua, "Accept-Language": "en,tr;q=0.8"},

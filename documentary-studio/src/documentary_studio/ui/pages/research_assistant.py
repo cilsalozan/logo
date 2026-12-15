@@ -276,11 +276,12 @@ class ResearchAssistant(Card):
                 lines.append("\nProblems:\n" + "\n".join(rep.errors[:6]))
             QMessageBox.information(self, "Research finished", "\n".join(lines))
 
-        self.page.run_task(
+        self.page.run_web_task(
             "Researching…",
             lambda: auto_research(ctx.research, pid, details, focus, n, provider, emit, cancel),
             done,
             "Automatic research failed",
+            retry=self.research_automatically,
         )
 
     def copy_prompt(self) -> None:

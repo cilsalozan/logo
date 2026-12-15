@@ -121,19 +121,26 @@ def run(
 
     @check("research_online", required=False)
     def _research_online():
-        # Real request to Wikipedia with the app's own identification (no API key involved).
+        # Real requests to Wikipedia (no API key involved): with the app's default identification, and with a
+        # contact address as Wikimedia's User-Agent policy asks.
         from documentary_studio.research import wikipedia
         from documentary_studio.research.http import HttpClient
 
-        http = HttpClient()
-        try:
-            found = wikipedia.search(http, "Artemis program", "en", limit=3)
-            art = wikipedia.fetch_article(http, found[0].title, "en") if found else None
-        finally:
-            http.close()
-        if not found or art is None or len(art.text) < 500:
-            raise RuntimeError("Wikipedia returned no usable article")
-        return {"user_agent": http.user_agent, "first_result": found[0].title, "article_chars": len(art.text)}
+        out = {}
+        for label, contact in (("default", None), ("with_contact", "selfcheck@example.com")):
+            http = HttpClient(contact=contact)
+            try:
+                found = wikipedia.search(http, "Artemis program", "en", limit=3)
+                art = wikipedia.fetch_article(http, found[0].title, "en") if found else None
+                out[label] = f"ok ({len(art.text) if art else 0} chars)"
+            except Exception as exc:
+                out[label] = f"failed: {exc}"
+            finally:
+                http.close()
+            out[f"{label}_user_agent"] = http.user_agent
+        if not any(v.startswith("ok") for k, v in out.items() if not k.endswith("user_agent")):
+            raise RuntimeError(str(out))
+        return out
 
     @check("speech_runtime")
     def _speech_runtime():
